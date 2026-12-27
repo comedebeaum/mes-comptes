@@ -96,7 +96,7 @@ function impotAnnee(s, y, opt = {}) {
   const attached = t.firstYear && y < +t.firstYear;
   const my = t.marriage ? +t.marriage.slice(0, 4) : null, marie = t.status === 'marie' || (my && y >= my), anneeMariage = !!my && y === my && t.status !== 'marie';
   const cj = marie ? num(t.partner) : 0, enf = Math.max(0, Math.floor(num(t.children)));
-  const cap = (t.capital || {})[y] || {}, div = num(cap.div), pv = num(cap.gain), int = num(cap.int);
+  const cap = (t.capital || {})[y] || {}, div = num(cap.div), pv = num(cap.gain), int = num(cap.int), cr = Math.max(0, num(cap.crypto)) * (B.ps + B.pfuIR);
   const aMoi = abattre(moi, num(t.real)), aCj = abattre(cj, num(t.partnerReal));
   const seul = impot(moi - aMoi.v, false, marie ? 0 : enf), seulCj = impot(cj - aCj.v, false, enf);
   const commun = impot(moi - aMoi.v + cj - aCj.v, true, enf);
@@ -107,7 +107,7 @@ function impotAnnee(s, y, opt = {}) {
   const capBareme = Math.max(0, impot(rni + div * .6 + pv + int, joint, e2).net - ir.net);
   const foyer = joint ? moi + cj : moi, taux = attached || !foyer ? 0 : ir.net / foyer;
   return { y, sal, moi, cj, abatt: aMoi, abattCj: aCj, attached, marie, anneeMariage, joint, ir, seul, seulCj, commun, rni, taux, maPart: moi * taux,
-    cap: { total: totalCap, ps, pfu, bareme: capBareme, mieux: capBareme < pfu ? 'bareme' : 'pfu' }, total: ir.net + (attached ? 0 : ps + Math.min(pfu, capBareme)) };
+    cap: { crypto: cr, total: totalCap, ps, pfu, bareme: capBareme, mieux: capBareme < pfu ? 'bareme' : 'pfu' }, total: ir.net + (attached ? 0 : ps + Math.min(pfu, capBareme) + cr) };
 }
 
 /* Emprunts */
@@ -141,7 +141,7 @@ const depensesMois = (s, ym) => s.budget.mode === 'global' ? num(s.budget.global
 const KIND = { courant: 'cash', commun: 'cash', livretA: 'livret', ldds: 'livret', jeune: 'livret', lep: 'livret', cel: 'livret', pel: 'livret', livret: 'livret', pea: 'invest', peapme: 'invest', cto: 'invest', av: 'invest', per: 'invest', pee: 'invest', crypto: 'invest', autre: 'autre' };
 const part = a => a.share === '' || a.share == null ? 1 : num(a.share) / 100;
 function cours(p, prices) {
-  const q = prices && prices.p && prices.p[p.isin];
+  const q = p.crypto ? prices?.c?.[p.crypto] : prices?.p?.[p.isin];
   if (q && !p.forceManual) return { v: q[0], t: q[1] * 1000, prev: q[2] || null, auto: true };
   return { v: num(p.manual) || num(p.pru), t: p.manualDate ? Date.parse(p.manualDate + 'T12:00') : null, prev: null, auto: false, defaut: !num(p.manual) };
 }
@@ -181,6 +181,12 @@ function garder(v, mois, taux, k = 'trend') {
   const val = cotePrevue(v, mois, k), fm = fraisAn(v).total / 12, frais = fm * mois, r = Math.pow(1 + taux / 100, 1 / 12) - 1;
   let place = cote(v); for (let i = 0; i < mois; i++) place = place * (1 + r) + fm;
   return { val, frais, place, ecart: val - place };
+}
+/* Vente de toutes les cryptomonnaies : le gain se calcule sur l'ensemble du portefeuille, sans impôt jusqu'à 305 € de ventes par an. */
+function ventesCrypto(s, prices) {
+  let valeur = 0, cout = 0, sansPrix = 0;
+  for (const p of s.positions) { const a = s.accounts.find(a => a.id === p.account); if (!p.crypto || !a) continue; const v = num(p.qty) * cours(p, prices).v * part(a); valeur += v; if (num(p.pru)) cout += num(p.qty) * num(p.pru) * part(a); else { cout += v; sansPrix++; } }
+  const gain = Math.max(0, valeur - cout), exo = valeur <= 305; return { valeur, gain, exo, sansPrix, impot: exo ? 0 : gain * (B.ps + B.pfuIR) };
 }
 const vehicules = s => (s.vehicles || []).reduce((t, v) => t + (v.count === false ? 0 : cote(v) * part(v)), 0);
 function isinValide(x) {
@@ -230,6 +236,6 @@ function projeter(s, prices, now, mois, f) {
   return { pts, epargne, plein, decouvert, courtMois, interetsNets, txLivret: tx };
 }
 
-root.Calc = { B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
+root.Calc = { B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
 if (typeof module !== 'undefined') module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
