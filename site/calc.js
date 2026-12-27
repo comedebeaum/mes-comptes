@@ -43,6 +43,8 @@ function brutMensuel(s, ym, growth = 0, now = ym) {
 function primes(s, ym) {
   return s.income.bonuses.reduce((t, b) => { const d = ymOf(b.date); return t + (d && (d === ym || (b.yearly && d <= ym && d.slice(5) === ym.slice(5))) ? num(b.gross) : 0); }, 0);
 }
+const joursMois = ym => new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate();
+const prorata = (from, ym) => from && ymOf(from) === ym && +from.slice(8, 10) > 1 ? (joursMois(ym) - +from.slice(8, 10) + 1) / joursMois(ym) : 1;
 /* Fiche de paie simplifiée. avec=false : même brut, sans avantage logement. */
 function paie(s, ym, opt = {}) {
   const y = +ym.slice(0, 4), h = s.housing, avec = opt.avec !== false;
@@ -64,6 +66,8 @@ function paie(s, ym, opt = {}) {
       F = libre ? Math.max(0, forf(G - R) - (h.mode === 'net' ? P : 0)) : num(h.value);
     }
   }
+  /* Entrée en cours de mois : retenue et avantage au prorata des jours, jour d'entrée compris. */
+  if (on && !opt.calc) { const q = prorata(h.from, ym); R *= q; F *= q; P *= q; }
   const base = Math.max(0, G + prime - R + F), c = cotisations(base, y, s.income.cadre);
   const autres = G > 0 ? num(s.income.other) : 0;
   let net = base - c.total - F - P - autres;
@@ -236,6 +240,6 @@ function projeter(s, prices, now, mois, f) {
   return { pts, epargne, plein, decouvert, courtMois, interetsNets, txLivret: tx };
 }
 
-root.Calc = { B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
+root.Calc = { joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
 if (typeof module !== 'undefined') module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);

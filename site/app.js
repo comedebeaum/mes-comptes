@@ -148,16 +148,16 @@ function vVehicule(v) {
 /* Fiche : modèles et estimations préparés à part. Ne touche à aucune autre donnée. */
 const EXTRA = ['version', 'conso', 'litre'], COTES = ['c1', 'c2', 'c3', 'c4', 'trendLow', 'trend', 'trendHigh', 'source', 'asOf'];
 function lisFiche(t) {
-  const f = JSON.parse(t); if (f.app !== 'mes-comptes-fiche' || !Array.isArray(f.vehicles) || f.vehicles.length > 100) throw 0; let n = 0, m = 0;
-  for (const x of f.vehicles) {
+  const f = JSON.parse(t); if (f.app !== 'mes-comptes-fiche' || !Array.isArray(f.vehicles || []) || (f.vehicles || []).length > 100 || !f.vehicles && !f.housing) throw 0; let n = 0, m = 0;
+  for (const x of f.vehicles || []) {
     const o = {}; for (const k of ['ref', 'type', 'name', 'year', ...EXTRA, ...COTES]) o[k] = typeof x[k] === 'string' || typeof x[k] === 'number' ? String(x[k]).slice(0, 600) : ''; if (!o.name) continue; if (!GENRE[o.type]) o.type = 'autre'; if (!/^\d{4}-\d\d-\d\d$/.test(o.asOf)) o.asOf = today();
     const a = o.ref && S.vehicles.find(v => v.ref === o.ref); if (a) { for (const k of COTES) a[k] = o[k]; m++; } else { S.vehicles.push({ ...o, id: uid(), body: 'bon', meca: 'bon', cycle: 'bon', km: '', price: '', buy: '', works: '', ins: '', insPer: 'mois', kmMois: '', maint: '', other: '', manual: '', share: '100', collection: x.collection === true, count: true, inBudget: true }); n++; }
   }
-  return [n, m];
+  return [n, m, f.housing && typeof f.housing === 'object' ? f.housing : null];
 }
 function fiche() {
-  ouvre(`<form><div class="top"><h2>Importer une fiche</h2>${ferme}</div><p>Une fiche ajoute des véhicules avec leurs valeurs estimées. Tes comptes, tes prix d’achat et l’état choisi ne changent pas.</p><label class="f">Fichier<br><input type="file" id="fi" style="margin-top:10px"></label><div class="err" role="alert"></div><div class="acts"><button class="pill main wide">Importer</button></div></form>`);
-  $('form', dlg).onsubmit = async e => { e.preventDefault(); const f = $('#fi').files[0]; if (!f) return $('.err', dlg).textContent = 'Choisis un fichier.'; try { const [n, m] = lisFiche(await f.text()); dlg.close(); save(); render(); toast(`${n} ajouté${n > 1 ? 's' : ''}, ${m} mis à jour`); } catch { $('.err', dlg).textContent = 'Ce fichier n’est pas une fiche valide.'; } };
+  ouvre(`<form><div class="top"><h2>Importer une fiche</h2>${ferme}</div><p>Une fiche ajoute des véhicules ou prépare tes réponses pour ton logement. Ce que tu as déjà saisi ne change pas sans ton accord.</p><label class="f">Fichier<br><input type="file" id="fi" style="margin-top:10px"></label><div class="err" role="alert"></div><div class="acts"><button class="pill main wide">Importer</button></div></form>`);
+  $('form', dlg).onsubmit = async e => { e.preventDefault(); const f = $('#fi').files[0]; if (!f) return $('.err', dlg).textContent = 'Choisis un fichier.'; try { const [n, m, h] = lisFiche(await f.text()); dlg.close(); save(); render(); if (h) setTimeout(() => fFicheLogement(h)); if (n || m) toast(`${n} ajouté${n > 1 ? 's' : ''}, ${m} mis à jour`); } catch { $('.err', dlg).textContent = 'Ce fichier n’est pas une fiche valide.'; } };
 }
 function fPret(l) {
   const neuf = !l;
@@ -241,6 +241,31 @@ const fLogement = () => form('Avantage logement', [
   { k: 'rent', l: 'Loyer mensuel sans cet avantage, en euros', t: 'num', s: v => v.on, h: 'Loyer, charges et assurance du même logement loué par toi. Laisse vide si c’est le même loyer que ci-dessus.' },
   { k: 'share', l: 'Ma part de ce loyer en %', t: 'num', s: v => v.on, h: 'Laisse 100 pour comparer le coût total du logement dans les deux cas.' }
 ], S.housing.on ? S.housing : { ...S.housing, on: true, mode: S.housing.amount ? S.housing.mode : 'echange' }, v => { if (v.on && num(v.share) > 100) return 'Ta part ne peut pas dépasser 100 %.'; if (v.mode === 'gratuit' || v.mode === 'echange') v.amount = ''; if (v.on && v.mode === 'echange' && !num(v.rent)) v.rent = String(Calc.R2(num(v.bail) + num(v.charges) + num(v.mrh)) || ''); Object.assign(S.housing, v); });
+/* Fiche logement : les réponses sont préremplies, rien n'est enregistré avant la validation. Une valeur déjà saisie passe avant celle de la fiche. */
+function fFicheLogement(f) {
+  const h = S.housing, sal = S.income.steps.length, txt = (o, k) => ['string', 'number'].includes(typeof o?.[k]) ? String(o[k]).slice(0, 300) : '', K = ['from', 'bail', 'charges', 'mrh', 'frais', 'rooms', 'rent'], val = { gross: txt(f, 'gross'), salFrom: txt(f, 'salFrom') || today().slice(0, 4) + '-01-01', cadre: !!(S.income.cadre || f.cadre && !sal) };
+  for (const k of K) val[k] = h.on && h[k] ? h[k] : txt(f, k);
+  const ch = {}; for (const [k, l] of Object.entries(f.fraisChoix || {})) ch[k] = String(l).slice(0, 120); if (!(val.frais in ch)) ch[val.frais] = val.frais ? val.frais + ' %' : 'Je ne sais pas encore';
+  const a = (k, t) => [t, txt(f.notes, k), h.on && h[k] && txt(f, k) && h[k] !== txt(f, k) ? `La fiche propose : ${txt(f, k)}.` : ''].filter(Boolean).join(' ');
+  form('Mon logement', [
+    ...(sal ? [] : [{ k: 'gross', l: 'Ton salaire brut par an, hors primes, en euros', t: 'num', r: 1, h: a('gross', '') }, { k: 'salFrom', l: 'Depuis quand as-tu ce salaire ?', t: 'date', r: 1, h: a('salFrom', '') }]),
+    ...(f.cadre ? [{ k: 'cadre', l: 'Je suis cadre', t: 'check' }] : []),
+    { k: 'from', l: 'Date d’entrée dans le logement', t: 'date', h: a('from', 'Laisse vide si tu y habites déjà.') },
+    { k: 'bail', l: 'Loyer demandé par le propriétaire, par mois en euros', t: 'num', r: 1, h: a('bail', '') },
+    { k: 'charges', l: 'Charges payées en plus de ce loyer, par mois en euros', t: 'num', h: a('charges', '') },
+    { k: 'mrh', l: 'Assurance habitation, par mois en euros', t: 'num', h: a('mrh', '') },
+    { k: 'frais', l: 'Qui a trouvé le logement ?', t: 'select', o: ch, h: a('frais', 'Cela fixe les frais de service.') },
+    { k: 'rooms', l: 'Nombre de pièces, sans la cuisine ni la salle de bains', t: 'int', r: 1, h: a('rooms', '') },
+    { k: 'rent', l: 'Ce que tu paierais sans ton employeur, par mois en euros', t: 'num', h: a('rent', 'Laisse vide pour reprendre le loyer, les charges et l’assurance ci-dessus.') }
+  ], val, v => {
+    if (!num(v.rooms)) return 'Indique au moins une pièce.';
+    if (f.cadre) S.income.cadre = v.cadre;
+    if (!sal) S.income.steps.push({ id: uid(), gross: v.gross, from: v.salFrom });
+    const x = { on: true, mode: 'echange', amount: '' }; for (const k of K) x[k] = v[k];
+    for (const k of ['patron', 'plafond']) x[k] = h.on && h[k] ? h[k] : txt(f, k) || h[k];
+    x.rent ||= String(Calc.R2(num(v.bail) + num(v.charges) + num(v.mrh))); Object.assign(h, x); view = 'budget'; month = now(); toast('Logement enregistré');
+  }, null, `<p class="mut">${h.on ? 'Tes réponses déjà saisies sont conservées. La fiche complète seulement ce qui manque.' : 'Tout est prérempli. Vérifie chaque réponse, corrige si besoin, puis enregistre.'}</p>`);
+}
 const fImpot = () => form('Situation fiscale', [
   { k: 'firstYear', l: 'Première année de revenus déclarée seul', t: 'int', h: 'Exemple : 2026 si tu déclares seul en 2027. Avant, tu es considéré comme rattaché à tes parents.' },
   { k: 'status', l: 'Situation actuelle', t: 'select', o: { seul: 'Célibataire', marie: 'Marié ou pacsé' } }, { k: 'marriage', l: 'Date de mariage prévue', t: 'date', s: v => v.status !== 'marie' },
@@ -311,9 +336,9 @@ const V = {
     const act = S.budget.items.filter(i => Calc.posteActif(i, month)), autres = S.budget.items.filter(i => !Calc.posteActif(i, month));
     const lp = i => ligne('poste:' + i.id, ini(i.cat), i.name, esc({ mois: 'par mois', trimestre: 'par trimestre', semestre: 'tous les six mois', an: 'par an' }[i.freq]) + (num(i.share) && num(i.share) < 100 ? ` · ma part ${esc(i.share)} %` : ''), eur(Calc.posteMois(i), 2), i.freq !== 'mois' ? 'en moyenne par mois' : '');
     const h = S.housing, double = h.on && cat && act.find(estLoyer); let hm = month, sLoge = ''; if (h.on && h.from && ymOf(h.from) > hm) hm = ymOf(h.from);
-    if (!h.on) sLoge = '<section><h2>Mon loyer</h2><p class="mut">Ton employeur paie ton loyer en échange d’une baisse de ton salaire brut ? Renseigne-le ici : il sera déduit de ton salaire, et non ajouté à tes dépenses.</p><div class="acts"><button class="pill" data-a="logement">Loyer déduit de mon salaire</button></div></section>';
+    if (!h.on) sLoge = '<section><h2>Mon loyer</h2><p class="mut">Ton employeur paie ton loyer en échange d’une baisse de ton salaire brut ? Renseigne-le ici : il sera déduit de ton salaire, et non ajouté à tes dépenses.</p><div class="acts"><button class="pill" data-a="logement">Loyer déduit de mon salaire</button><button class="pill" data-a="fiche">Importer une fiche</button></div></section>';
     else { const c = S.income.steps.length ? calcLogement(hm) : null, T = (n, v, k = '') => `<tr class="${k}"><td>${n}</td><td>${v}</td></tr>`;
-      sLoge = `<section><div class="head"><h2>Mon loyer</h2><button class="pill" data-a="logement">Modifier</button></div>${c && c.A.G ? `<div class="scroll"><table>${c.N.L ? T('Loyer si tu le payais toi-même', eur(c.N.L)) : ''}${c.A.R ? T('Baisse de ton salaire brut', eur(-c.A.R)) : ''}${T('Ce qu’il te coûte vraiment, en net après impôt', eur(c.cout))}${c.N.L ? T(c.d >= 0 ? 'Gain grâce à ce dispositif' : 'Perte avec ce dispositif', `<span class="${cls(c.d)}">${sg(Math.round(c.d))}</span>`, 'tot') : ''}</table></div><p class="sm mut" style="margin-top:8px">Par mois${hm !== month ? `, à partir de ${moisTxt(hm)}` : ''}. Déjà déduit de ton net${hm !== month ? ' à cette date' : ''}, donc absent des dépenses prévues.</p><div class="acts"><button class="pill" data-v="impots">Voir le calcul complet</button></div>` : '<p class="mut">Ajoute ton salaire pour voir l’effet du loyer déduit de ton brut.</p>'}${double ? `<div class="note warn">Ton loyer est aussi dans tes dépenses : il est compté deux fois.<div class="acts"><button class="pill main" data-a="loyerDouble:${double.id}">Le retirer des dépenses</button></div></div>` : ''}</section>`; }
+      sLoge = `<section><div class="head"><h2>Mon loyer</h2><button class="pill" data-a="logement">Modifier</button></div>${c && c.A.G ? `<div class="scroll"><table>${c.N.L ? T('Loyer si tu le payais toi-même', eur(c.N.L)) : ''}${c.A.R ? T('Baisse de ton salaire brut', eur(-c.A.R)) : ''}${T('Ce qu’il te coûte vraiment, en net après impôt', eur(c.cout))}${c.N.L ? T(c.d >= 0 ? 'Gain grâce à ce dispositif' : 'Perte avec ce dispositif', `<span class="${cls(c.d)}">${sg(Math.round(c.d))}</span>`, 'tot') : ''}</table></div><p class="sm mut" style="margin-top:8px">Par mois${hm !== month ? `, à partir de ${moisTxt(hm)}` : ''}. Déjà déduit de ton net${hm !== month ? ' à cette date' : ''}, donc absent des dépenses prévues.${Calc.prorata(h.from, hm) < 1 ? ` Ces montants valent pour un mois complet. En ${moisTxt(hm)}, seuls ${Math.round(Calc.prorata(h.from, hm) * Calc.joursMois(hm))} jours sur ${Calc.joursMois(hm)} sont comptés.` : ''}</p><div class="acts"><button class="pill" data-v="impots">Voir le calcul complet</button><button class="pill" data-a="fiche">Importer une fiche</button></div>` : '<p class="mut">Ajoute ton salaire pour voir l’effet du loyer déduit de ton brut.</p>'}${double ? `<div class="note warn">Ton loyer est aussi dans tes dépenses : il est compté deux fois.<div class="acts"><button class="pill main" data-a="loyerDouble:${double.id}">Le retirer des dépenses</button></div></div>` : ''}</section>`; }
     return tete('Budget') + `<div class="head"><button class="gear" data-a="mois:-1" aria-label="Mois précédent"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>${moisTxt(month)}</h2><button class="gear" data-a="mois:1" aria-label="Mois suivant"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
     <div class="two"><div><p class="mut" style="margin-top:16px">Reste pour épargner</p><div class="hero ${reste < 0 ? 'down' : ''}">${eur(reste)}</div>${net > 0 ? `<p class="mut">soit ${pct(reste / net, 0)} de ton net après impôt</p>` : ''}
     <div class="tiles"><div><b>${eur(net)}</b><span>Net après impôt estimé</span></div><div><b>${eur(dep)}</b><span>Dépenses prévues</span></div><div><b>${eur(pay)}</b><span>Emprunts</span></div><div><b>${rTot == null ? '–' : eur(rTot)}</b><span>Dépenses réelles</span></div></div>
