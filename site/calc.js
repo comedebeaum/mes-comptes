@@ -150,6 +150,13 @@ function valeurCompte(s, a, prices) {
   if (KIND[a.type] === 'invest') for (const p of s.positions) if (p.account === a.id) v += num(p.qty) * cours(p, prices).v;
   return v;
 }
+/* Espèces rémunérées : intérêts versés chaque mois, taxés à 12,8 % + prélèvements sociaux. */
+const remunerable = a => ['courant', 'commun', 'cto'].includes(a.type), remunere = a => !!a.remun && remunerable(a) && num(a.rate) > 0;
+const brutMois = (a, solde) => Math.min(Math.max(0, solde), num(a.capEsp) || Infinity) * num(a.rate) / 1200;
+function interets(s, a) {
+  const brut = (a ? [a] : s.accounts).filter(remunere).reduce((t, x) => t + brutMois(x, num(x.balance)) * part(x), 0);
+  return { brut, net: brut * (1 - B.pfuIR - B.ps) };
+}
 function patrimoine(s, prices, ym) {
   const o = { cash: 0, livret: 0, invest: 0, vehicule: vehicules(s), autre: 0, dettes: 0 };
   for (const a of s.accounts) o[KIND[a.type] || 'autre'] += valeurCompte(s, a, prices) * part(a);
@@ -193,6 +200,10 @@ function projeter(s, prices, now, mois, f) {
   const prets = s.loans.map(l => ({ l, e: echeancier(l), q: part(l) })), opt = { growth: num(f.growth), now }, taux = {};
   const ri = Math.pow(1 + num(f.rend) / 100, 1 / 12) - 1, pts = [{ ym: now, cash, liv, inv, autre: autre + p0.vehicule, dettes: p0.dettes, net: p0.net }];
   const vs = (s.vehicles || []).filter(v => v.count !== false);
+  /* Le solde rémunéré est supposé stable, et les intérêts nets y restent. Les espèces d'un compte-titres suivent leur taux, pas celui de la bourse. */
+  const rem = s.accounts.filter(remunere).map(a => ({ a, b: Math.max(0, num(a.balance)), q: part(a) })), rc = rem.filter(x => x.a.type !== 'cto'), rt = rem.filter(x => x.a.type === 'cto');
+  const verse = (l, k = 1) => l.reduce((t, x) => { const i = brutMois(x.a, x.b * k) * (1 - B.pfuIR - B.ps); x.b += i; return t + i * x.q; }, 0), somme = l => l.reduce((t, x) => t + x.b * x.q, 0);
+  let interetsNets = 0;
   let epargne = 0, plein = null, decouvert = null, courtMois = 0;
   for (let k = 1; k <= mois; k++) {
     const ym = ymAdd(now, k), y = +ym.slice(0, 4);
@@ -205,18 +216,20 @@ function projeter(s, prices, now, mois, f) {
     if (vise > reste + .5) courtMois++;
     /* On n'épargne jamais de l'argent qui n'existe pas. */
     const ep = Math.min(vise, Math.max(0, reste + Math.max(0, cash)));
-    inv = inv * (1 + ri) + ep * num(f.invest) / 100;
+    const esp = somme(rt), sc = somme(rc), it = verse(rt), ic = verse(rc, sc > 0 ? Math.min(1, Math.max(0, cash) / sc) : 0);
+    interetsNets += it + ic;
+    inv = (inv - esp) * (1 + ri) + esp + it + ep * num(f.invest) / 100;
     let vl = ep * (1 - num(f.invest) / 100), surplus = 0;
     if (liv + vl > cap) { surplus = Math.min(vl, Math.max(0, liv + vl - cap)); vl -= surplus; plein ??= ym; }
     liv = liv * (1 + tx / 1200) + vl;
-    cash += reste - ep + surplus; epargne += ep;
+    cash += reste - ep + surplus + ic; epargne += ep;
     if (cash < 0 && !decouvert) decouvert = ym;
     const biens = autre + vs.reduce((t, v) => t + cotePrevue(v, k) * part(v), 0);
     pts.push({ ym, cash, liv, inv, autre: biens, dettes, net: cash + liv + inv + biens - dettes, revenu: net, dep, pay, ep, reste });
   }
-  return { pts, epargne, plein, decouvert, courtMois, txLivret: tx };
+  return { pts, epargne, plein, decouvert, courtMois, interetsNets, txLivret: tx };
 }
 
-root.Calc = { B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
+root.Calc = { B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
 if (typeof module !== 'undefined') module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
