@@ -228,15 +228,40 @@ function projeter(s, prices, now, mois, f) {
   const rem = s.accounts.filter(remunere).map(a => ({ a, b: Math.max(0, num(a.balance)), q: part(a) })), rc = rem.filter(x => x.a.type !== 'cto'), rt = rem.filter(x => x.a.type === 'cto');
   const verse = (l, k = 1) => l.reduce((t, x) => { const i = brutMois(x.a, x.b * k) * (1 - B.pfuIR - B.ps); x.b += i; return t + i * x.q; }, 0), somme = l => l.reduce((t, x) => t + x.b * x.q, 0);
   let interetsNets = 0;
+  /* Stratégie « tout placer » : une réserve sur les livrets, rien sur les comptes courants, le reste réparti entre bourse, assurance vie et immobilier. */
+  const tout = !!f.tout, pAv = Math.min(100, Math.max(0, num(f.av))) / 100, pIm = Math.min(1 - pAv, Math.max(0, num(f.immo)) / 100), mens = r => Math.pow(1 + num(r) / 100, 1 / 12) - 1;
+  let av = tout ? s.accounts.filter(a => a.type === 'av').reduce((t, a) => t + valeurCompte(s, a, prices) * part(a), 0) : 0, immo = 0, bourse = inv - av, pleine = null, entamee = null, cible0 = 0;
+  if (tout) Object.assign(pts[0], { bourse, av, immo, cible: 0 });
   let epargne = 0, plein = null, decouvert = null, courtMois = 0;
   for (let k = 1; k <= mois; k++) {
     const ym = ymAdd(now, k), y = +ym.slice(0, 4);
     taux[y] ??= impotAnnee(s, y, opt).taux;
-    const p = paie(s, ym, opt), net = p.net - p.imposable * taux[y], recu = num(s.housing.co) && s.housing.on ? participation(s, ym, opt, !s.housing.from || ymOf(s.housing.from) <= ym ? loge[y] ??= logement(s, ym, opt) : null) : 0;
+    const p = paie(s, ym, opt), net = p.net - p.imposable * taux[y], loc = s.housing.on && (tout || num(s.housing.co)) && (!s.housing.from || ymOf(s.housing.from) <= ym) ? loge[y] ??= logement(s, ym, opt) : null, recu = loc ? participation(s, ym, opt, loc) : 0;
     const dep = budgetMois(s, ym) * Math.pow(1 + num(f.infl) / 100, k / 12);
-    let pay = 0, dettes = 0;
-    for (const { l, e, q } of prets) { const st = etatPret(l, ym, e); pay += st.pay * q; dettes += st.crd * q; if (e.rows.length && e.rows[0].ym === ym) { if (num(l.asset)) { autre += num(l.asset) * q; cash -= Math.max(0, num(l.asset) - num(l.amount)) * q; } else if (l.cashIn) cash += num(l.amount) * q; } }
-    const vise = Math.max(0, net * num(f.pct) / 100), reste = net + recu - dep - pay;
+    let pay = 0, dettes = 0, apport = 0;
+    for (const { l, e, q } of prets) { const st = etatPret(l, ym, e); pay += st.pay * q; dettes += st.crd * q; if (e.rows.length && e.rows[0].ym === ym) { if (num(l.asset)) { autre += num(l.asset) * q; const x = Math.max(0, num(l.asset) - num(l.amount)) * q; cash -= x; apport += x; } else if (l.cashIn) cash += num(l.amount) * q; } }
+    const vise = tout ? 0 : Math.max(0, net * num(f.pct) / 100), reste = net + recu - dep - pay;
+    if (tout) {
+      bourse *= 1 + ri; av *= 1 + mens(f.rav); immo *= 1 + mens(f.rimmo); liv *= 1 + tx / 1200;
+      /* Charges d'un mois : dépenses, emprunts et logement retenu sur le salaire, moins la part remboursée. */
+      const charges = dep + pay + Math.max(0, loc ? loc.cout - participation(s, ym, opt, loc) / prorata(s.housing.from, ym) : 0), voulu = num(f.reserve) * charges, cible = Math.min(cap, voulu);
+      if (voulu > cap + 1) plein ??= ym;
+      const flux = cash + reste; cash = 0; if (k === 1) cible0 = cible;
+      if (flux >= 0) {
+        const dispo = flux + liv; liv = Math.min(dispo, cible); const x = dispo - liv; av += x * pAv; immo += x * pIm; bourse += x * (1 - pAv - pIm);
+      } else {
+        /* Un apport est pris sur les placements ; un mois déficitaire, sur la réserve d'abord. */
+        let b = -flux; const prend = (v, m) => { const x = Math.min(Math.max(0, v), m); b -= x; return v - x; };
+        const place = m => { const b0 = b; av = prend(av, m); bourse = prend(bourse, m - (b0 - b)); immo = prend(immo, m - (b0 - b)); };
+        place(Math.min(b, apport)); if (b > .005) { liv = prend(liv, b); entamee ??= ym; } if (b > .005) place(b); cash = b > .005 ? -b : 0;
+      }
+      if (!pleine && liv >= cible - .5 && cible > 0) pleine = ym;
+      inv = bourse + av + immo; epargne += Math.max(0, reste);
+      if (cash < 0 && !decouvert) decouvert = ym;
+      const biens = autre + vs.reduce((t, v) => t + cotePrevue(v, k) * part(v), 0);
+      pts.push({ ym, cash, liv, inv, bourse, av, immo, cible, autre: biens, dettes, net: cash + liv + inv + biens - dettes, brut: cash + liv + inv + biens, revenu: net + recu, dep, pay, ep: Math.max(0, reste), reste });
+      continue;
+    }
     if (vise > reste + .5) courtMois++;
     /* On n'épargne jamais de l'argent qui n'existe pas. */
     const ep = Math.min(vise, Math.max(0, reste + Math.max(0, cash)));
@@ -251,7 +276,7 @@ function projeter(s, prices, now, mois, f) {
     const biens = autre + vs.reduce((t, v) => t + cotePrevue(v, k) * part(v), 0);
     pts.push({ ym, cash, liv, inv, autre: biens, dettes, net: cash + liv + inv + biens - dettes, brut: cash + liv + inv + biens, revenu: net + recu, dep, pay, ep, reste });
   }
-  return { pts, epargne, plein, decouvert, courtMois, interetsNets, txLivret: tx };
+  return { pts, pleine, entamee, cible0, capLivrets: cap, sansLivret: !livs.length, epargne, plein, decouvert, courtMois, interetsNets, txLivret: tx };
 }
 
 root.Calc = { logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
