@@ -378,7 +378,7 @@ function importer() {
   $('form', dlg).onsubmit = async e => { e.preventDefault(); const er = $('.err', dlg), f = $('#fi').files[0]; if (!f) return er.textContent = 'Choisis un fichier.'; er.textContent = 'Lecture…'; try { const d = await dechiffre(await f.text(), $('#m1').value); if (!Array.isArray(d.accounts)) throw 0; reelles = null; S = merge(d); sim = null; save(); dlg.close(); render(1); toast('Sauvegarde importée'); } catch { er.textContent = 'Mot de passe incorrect ou fichier illisible.'; } };
 }
 function reglages() {
-  ouvre(`<div class="in"><div class="top"><h2>Réglages</h2>${ferme}</div><p class="mut sm">Apparence</p><div class="seg" style="margin-top:4px">${[['auto', 'Automatique'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, l]) => `<button data-th="${k}" aria-pressed="${S.theme === k}">${l}</button>`).join('')}</div><div class="note">${stockage ? 'Tes données sont enregistrées dans ce navigateur, sur cet appareil. Elles ne sont envoyées nulle part.' : 'Ce navigateur bloque l’enregistrement : tes données seront perdues à la fermeture.'}</div><div class="acts">${reelles ? '' : '<button class="pill" id="x1">Sauvegarder</button>'}<button class="pill" id="x2">Importer</button>${reelles ? '' : '<button class="pill bad" id="x3">Tout effacer</button>'}</div></div>`);
+  ouvre(`<div class="in"><div class="top"><h2>Réglages</h2>${ferme}</div><p class="mut sm">Apparence</p><div class="seg" style="margin-top:4px">${[['auto', 'Automatique'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, l]) => `<button data-th="${k}" aria-pressed="${S.theme === k}">${l}</button>`).join('')}</div><div class="note">${stockage ? 'Tes données sont enregistrées dans ce navigateur, sur cet appareil. Elles ne sont envoyées nulle part.' : 'Ce navigateur bloque l’enregistrement : tes données seront perdues à la fermeture.'}</div>${VERSION ? `<p class="sm mut">Version ${VERSION}</p>` : ''}<div class="acts">${reelles ? '' : '<button class="pill" id="x1">Sauvegarder</button>'}<button class="pill" id="x2">Importer</button>${reelles ? '' : '<button class="pill bad" id="x3">Tout effacer</button>'}</div></div>`);
   dlg.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { S.theme = b.dataset.th; save(); render(); reglages(); });
   $('#x2').onclick = importer; if (reelles) return; $('#x1').onclick = exporter;
   $('#x3').onclick = e => { const b = e.currentTarget; if (b.dataset.sur) { try { localStorage.removeItem(KEY); } catch { } S = vide(); sim = null; dlg.close(); view = 'accueil'; render(1); } else { b.dataset.sur = 1; b.textContent = 'Confirmer : tout effacer'; } };
@@ -421,9 +421,20 @@ $('#main').addEventListener('input', e => {
 $('#main').addEventListener('change', e => { const t = e.target; if (t.id === 'bg') { S.budget.global = String(num(t.value) || ''); save(); render(); } if (t.id === 'sepa') { S.tax.separate = t.checked; save(); render(); } });
 let lw = innerWidth; addEventListener('resize', () => { if (innerWidth !== lw) { lw = innerWidth; dessine(); } });
 
+/* Une nouvelle version en ligne est chargée d'elle-même, sauf pendant une saisie. Les données restent dans localStorage. */
+const VERSION = document.currentScript?.src.match(/v=(\d+)/)?.[1] || '';
+async function majVersion() {
+  if (!VERSION || !/^http/.test(location.protocol)) return;
+  try {
+    const v = (await (await fetch('index.html', { cache: 'no-store' })).text()).match(/app\.js\?v=(\d+)/)?.[1];
+    if (!v || +v <= +VERSION || dlg.open || /^(INPUT|SELECT)$/.test(document.activeElement?.tagName) || sessionStorage.getItem('maj') === v) return;
+    sessionStorage.setItem('maj', v); location.reload();
+  } catch { }
+}
 async function majCours() { try { const p = await charge('prices.json'); if (p && p.p) { const neuf = !prices || p.updated !== prices.updated; prices = p; if (neuf) { save(); if (!dlg.open && !/^(INPUT|SELECT)$/.test(document.activeElement?.tagName)) render(); } } } catch { } }
 render(); majCours(); setInterval(() => { if (!document.hidden) majCours(); }, 3e5);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) majCours(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { majCours(); majVersion(); } });
+majVersion();
 try { navigator.storage?.persist?.().catch(() => { }); } catch { }
-try { if (location.protocol === 'https:') navigator.serviceWorker?.register('sw.js').catch(() => { }); } catch { }
+try { if (location.protocol === 'https:') navigator.serviceWorker?.register('sw.js', { updateViaCache: 'none' }).catch(() => { }); } catch { }
 }
