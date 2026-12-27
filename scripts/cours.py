@@ -31,8 +31,11 @@ def titres():
         time.sleep(.3)
     if len(p) < len(cat) * .2:
         raise SystemExit(f"Seulement {len(p)} cours sur {len(cat)}.")
-    print(f"{len(p)} cours sur {len(cat)} titres")
-    return p
+    # Un titre sans échange récent garde son dernier cours publié, avec sa date, pendant 15 jours.
+    connus, limite = set(cat), time.time() - 15 * 86400
+    gardes = {i: v for i, v in (avant.get("p") or {}).items() if i in connus and i not in p and v[1] > limite}
+    print(f"{len(p)} cours sur {len(cat)} titres, {len(gardes)} conservés")
+    return {**gardes, **p}
 
 def cryptos():
     """Dernier échange, ramené entre les offres d'achat et de vente actuelles : un vieil échange ne fausse pas le cours."""
