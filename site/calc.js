@@ -50,7 +50,7 @@ function paie(s, ym, opt = {}) {
   const y = +ym.slice(0, 4), h = s.housing, avec = opt.avec !== false;
   const G = brutMensuel(s, ym, opt.growth, opt.now), prime = opt.sansPrime ? 0 : primes(s, ym);
   const on = avec && G > 0 && h.on && (!h.from || ymOf(h.from) <= ym);
-  const L = num(h.rent) * (h.share === '' || h.share == null ? 1 : num(h.share) / 100);
+  const L = num(h.rent) * (num(h.co) || h.share === '' || h.share == null ? 1 : num(h.share) / 100);
   let R = 0, F = 0, P = 0;
   if (on) {
     const libre = h.value === '' || h.value == null, forf = b => forfaitLogement(b, num(h.rooms) || 1, y);
@@ -112,6 +112,19 @@ function impotAnnee(s, y, opt = {}) {
   const foyer = joint ? moi + cj : moi, taux = attached || !foyer ? 0 : ir.net / foyer;
   return { y, sal, moi, cj, abatt: aMoi, abattCj: aCj, attached, marie, anneeMariage, joint, ir, seul, seulCj, commun, rni, taux, maPart: moi * taux,
     cap: { crypto: cr, total: totalCap, ps, pfu, bareme: capBareme, mieux: capBareme < pfu ? 'bareme' : 'pfu' }, total: ir.net + (attached ? 0 : ps + Math.min(pfu, capBareme) + cr) };
+}
+
+/* Comparaison avec et sans logement payé par l'employeur, hors primes, pour un mois complet. cout : baisse réelle du net après impôt. */
+function logement(s, hm, opt = {}) {
+  const h = s.housing, o = { ...opt, sansPrime: true, calc: true }, A = paie(s, hm, o), N = paie(s, hm, { ...o, avec: false }), y = +hm.slice(0, 4), s1 = { ...s, housing: { ...h, from: '' }, tax: { ...s.tax, known: {} } }, iA = A.imposable * impotAnnee(s1, y, opt).taux, iN = N.imposable * impotAnnee(s1, y, { ...opt, avec: false }).taux, fA = A.net - iA, fN = N.net - iN - N.L;
+  return { A, N, iA, iN, fA, fN, d: fA - fN, cout: fN + N.L - fA };
+}
+/* Part du logement remboursée par la personne qui partage le logement : sur le coût réel, avantage déduit, ou sur le loyer du propriétaire. */
+function participation(s, ym, opt = {}, c = null) {
+  const h = s.housing, p = Math.min(100, num(h.co)) / 100;
+  if (!h.on || !p || h.from && ymOf(h.from) > ym) return 0;
+  const loyer = h.mode === 'echange' ? num(h.bail) + num(h.charges) + num(h.mrh) : num(h.rent);
+  return Math.max(0, h.coBase === 'loyer' ? loyer : (c || logement(s, ym, opt)).cout) * p * prorata(h.from, ym);
 }
 
 /* Emprunts */
@@ -207,7 +220,7 @@ function projeter(s, prices, now, mois, f) {
   const tot = livs.reduce((t, a) => t + num(a.balance) * part(a), 0);
   const tx = !livs.length ? 0 : tot > 0 ? livs.reduce((t, a) => t + num(a.balance) * part(a) * num(a.rate), 0) / tot : Math.max(...livs.map(a => num(a.rate)));
   let cash = p0.cash, liv = p0.livret, inv = p0.invest, autre = p0.autre;
-  const prets = s.loans.map(l => ({ l, e: echeancier(l), q: part(l) })), opt = { growth: num(f.growth), now }, taux = {};
+  const prets = s.loans.map(l => ({ l, e: echeancier(l), q: part(l) })), opt = { growth: num(f.growth), now }, taux = {}, loge = {};
   const ri = Math.pow(1 + num(f.rend) / 100, 1 / 12) - 1, pts = [{ ym: now, cash, liv, inv, autre: autre + p0.vehicule, dettes: p0.dettes, net: p0.net, brut: p0.brut }];
   const vs = (s.vehicles || []).filter(v => v.count !== false);
   /* Le solde rémunéré est supposé stable, et les intérêts nets y restent. Les espèces d'un compte-titres suivent leur taux, pas celui de la bourse. */
@@ -218,11 +231,11 @@ function projeter(s, prices, now, mois, f) {
   for (let k = 1; k <= mois; k++) {
     const ym = ymAdd(now, k), y = +ym.slice(0, 4);
     taux[y] ??= impotAnnee(s, y, opt).taux;
-    const p = paie(s, ym, opt), net = p.net - p.imposable * taux[y];
+    const p = paie(s, ym, opt), net = p.net - p.imposable * taux[y], recu = num(s.housing.co) && s.housing.on ? participation(s, ym, opt, !s.housing.from || ymOf(s.housing.from) <= ym ? loge[y] ??= logement(s, ym, opt) : null) : 0;
     const dep = budgetMois(s, ym) * Math.pow(1 + num(f.infl) / 100, k / 12);
     let pay = 0, dettes = 0;
     for (const { l, e, q } of prets) { const st = etatPret(l, ym, e); pay += st.pay * q; dettes += st.crd * q; if (e.rows.length && e.rows[0].ym === ym) { if (num(l.asset)) { autre += num(l.asset) * q; cash -= Math.max(0, num(l.asset) - num(l.amount)) * q; } else if (l.cashIn) cash += num(l.amount) * q; } }
-    const vise = Math.max(0, net * num(f.pct) / 100), reste = net - dep - pay;
+    const vise = Math.max(0, net * num(f.pct) / 100), reste = net + recu - dep - pay;
     if (vise > reste + .5) courtMois++;
     /* On n'épargne jamais de l'argent qui n'existe pas. */
     const ep = Math.min(vise, Math.max(0, reste + Math.max(0, cash)));
@@ -235,11 +248,11 @@ function projeter(s, prices, now, mois, f) {
     cash += reste - ep + surplus + ic; epargne += ep;
     if (cash < 0 && !decouvert) decouvert = ym;
     const biens = autre + vs.reduce((t, v) => t + cotePrevue(v, k) * part(v), 0);
-    pts.push({ ym, cash, liv, inv, autre: biens, dettes, net: cash + liv + inv + biens - dettes, brut: cash + liv + inv + biens, revenu: net, dep, pay, ep, reste });
+    pts.push({ ym, cash, liv, inv, autre: biens, dettes, net: cash + liv + inv + biens - dettes, brut: cash + liv + inv + biens, revenu: net + recu, dep, pay, ep, reste });
   }
   return { pts, epargne, plein, decouvert, courtMois, interetsNets, txLivret: tx };
 }
 
-root.Calc = { joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
+root.Calc = { logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
 if (typeof module !== 'undefined') module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
