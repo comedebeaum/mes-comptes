@@ -161,7 +161,7 @@ function patrimoine(s, prices, ym) {
   const o = { cash: 0, livret: 0, invest: 0, vehicule: vehicules(s), autre: 0, dettes: 0 };
   for (const a of s.accounts) o[KIND[a.type] || 'autre'] += valeurCompte(s, a, prices) * part(a);
   for (const l of s.loans) { const e = etatPret(l, ym); o.dettes += e.crd * part(l); if (num(l.asset) && ymOf(l.start) <= ym) o.autre += num(l.asset) * part(l); }
-  o.actifs = o.cash + o.livret + o.invest + o.vehicule + o.autre; o.net = o.actifs - o.dettes; return o;
+  o.actifs = o.cash + o.livret + o.invest + o.vehicule + o.autre; o.net = o.actifs - o.dettes; o.brut = o.actifs; return o;
 }
 /* Véhicules : estimation selon l'état, évolution en % par an saisie par l'utilisateur */
 const ETATS = { restaurer: 'c1', moyen: 'c2', bon: 'c3', excellent: 'c4' };
@@ -204,7 +204,7 @@ function projeter(s, prices, now, mois, f) {
   const tx = !livs.length ? 0 : tot > 0 ? livs.reduce((t, a) => t + num(a.balance) * part(a) * num(a.rate), 0) / tot : Math.max(...livs.map(a => num(a.rate)));
   let cash = p0.cash, liv = p0.livret, inv = p0.invest, autre = p0.autre;
   const prets = s.loans.map(l => ({ l, e: echeancier(l), q: part(l) })), opt = { growth: num(f.growth), now }, taux = {};
-  const ri = Math.pow(1 + num(f.rend) / 100, 1 / 12) - 1, pts = [{ ym: now, cash, liv, inv, autre: autre + p0.vehicule, dettes: p0.dettes, net: p0.net }];
+  const ri = Math.pow(1 + num(f.rend) / 100, 1 / 12) - 1, pts = [{ ym: now, cash, liv, inv, autre: autre + p0.vehicule, dettes: p0.dettes, net: p0.net, brut: p0.brut }];
   const vs = (s.vehicles || []).filter(v => v.count !== false);
   /* Le solde rémunéré est supposé stable, et les intérêts nets y restent. Les espèces d'un compte-titres suivent leur taux, pas celui de la bourse. */
   const rem = s.accounts.filter(remunere).map(a => ({ a, b: Math.max(0, num(a.balance)), q: part(a) })), rc = rem.filter(x => x.a.type !== 'cto'), rt = rem.filter(x => x.a.type === 'cto');
@@ -231,7 +231,7 @@ function projeter(s, prices, now, mois, f) {
     cash += reste - ep + surplus + ic; epargne += ep;
     if (cash < 0 && !decouvert) decouvert = ym;
     const biens = autre + vs.reduce((t, v) => t + cotePrevue(v, k) * part(v), 0);
-    pts.push({ ym, cash, liv, inv, autre: biens, dettes, net: cash + liv + inv + biens - dettes, revenu: net, dep, pay, ep, reste });
+    pts.push({ ym, cash, liv, inv, autre: biens, dettes, net: cash + liv + inv + biens - dettes, brut: cash + liv + inv + biens, revenu: net, dep, pay, ep, reste });
   }
   return { pts, epargne, plein, decouvert, courtMois, interetsNets, txLivret: tx };
 }
