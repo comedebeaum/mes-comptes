@@ -72,7 +72,8 @@ function paie(s, ym, opt = {}) {
   const autres = G > 0 ? num(s.income.other) : 0;
   let net = base - c.total - F - P - autres;
   const known = num(s.income.netKnown);
-  if (known && G > 0 && avec && !opt.growth && !opt.calc) { const c0 = cotisations(Math.max(0, base - prime), y, s.income.cadre); net = known + prime - (c.total - c0.total); }
+  /* Le net connu est celui d'aujourd'hui : l'écart avec l'estimation est reporté, pour que les augmentations et le logement restent visibles. */
+  if (known && G > 0 && avec && !opt.calc) { const d = new Date(), auj = ymOf(s.income.steps.map(e => e.from).filter(Boolean).sort()[0]), m = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), e = paie(s, m < auj ? auj : m, { calc: true, sansPrime: true }); net += known - e.net; }
   return { G, prime, R, F, P, L, base, cot: c.total, autres, net: G || prime ? net : 0, imposable: base - c.soc - c.csgDed };
 }
 
