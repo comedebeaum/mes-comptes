@@ -134,7 +134,8 @@ function etatPret(l, ym, e = echeancier(l)) {
 const FREQ = { mois: 1, trimestre: 1 / 3, semestre: 1 / 6, an: 1 / 12 };
 const posteActif = (p, ym) => (!p.start || ymOf(p.start) <= ym) && (!p.end || ymOf(p.end) >= ym);
 const posteMois = p => num(p.amount) * (FREQ[p.freq] || 1) * (p.share === '' || p.share == null ? 1 : num(p.share) / 100);
-const budgetMois = (s, ym) => s.budget.mode === 'global' ? num(s.budget.global) : s.budget.items.filter(p => posteActif(p, ym)).reduce((t, p) => t + posteMois(p), 0);
+const budgetMois = (s, ym) => fraisVehicules(s) + depensesMois(s, ym);
+const depensesMois = (s, ym) => s.budget.mode === 'global' ? num(s.budget.global) : s.budget.items.filter(p => posteActif(p, ym)).reduce((t, p) => t + posteMois(p), 0);
 
 /* Comptes et placements */
 const KIND = { courant: 'cash', commun: 'cash', livretA: 'livret', ldds: 'livret', jeune: 'livret', lep: 'livret', cel: 'livret', pel: 'livret', livret: 'livret', pea: 'invest', peapme: 'invest', cto: 'invest', av: 'invest', per: 'invest', pee: 'invest', crypto: 'invest', autre: 'autre' };
@@ -150,11 +151,31 @@ function valeurCompte(s, a, prices) {
   return v;
 }
 function patrimoine(s, prices, ym) {
-  const o = { cash: 0, livret: 0, invest: 0, autre: 0, dettes: 0 };
+  const o = { cash: 0, livret: 0, invest: 0, vehicule: vehicules(s), autre: 0, dettes: 0 };
   for (const a of s.accounts) o[KIND[a.type] || 'autre'] += valeurCompte(s, a, prices) * part(a);
   for (const l of s.loans) { const e = etatPret(l, ym); o.dettes += e.crd * part(l); if (num(l.asset) && ymOf(l.start) <= ym) o.autre += num(l.asset) * part(l); }
-  o.actifs = o.cash + o.livret + o.invest + o.autre; o.net = o.actifs - o.dettes; return o;
+  o.actifs = o.cash + o.livret + o.invest + o.vehicule + o.autre; o.net = o.actifs - o.dettes; return o;
 }
+/* Véhicules : estimation selon l'état, évolution en % par an saisie par l'utilisateur */
+const ETATS = { restaurer: 'c1', moyen: 'c2', bon: 'c3', excellent: 'c4' };
+/* Une valeur absente est remplacée par celle de l'état connu le plus proche. */
+const coteEtat = (v, e) => { const i = +ETATS[e]?.[1] || 3; for (const d of [0, 1, -1, 2, -2, 3, -3]) { const x = num(v['c' + (i + d)]); if (x) return x; } return 0; };
+/* Carrosserie, mécanique et partie cycle comptent chacune pour un tiers. */
+const cote = v => num(v.manual) || (coteEtat(v, v.body) + coteEtat(v, v.meca) + coteEtat(v, v.cycle)) / 3;
+function fraisAn(v) {
+  const o = { assurance: num(v.ins) * (v.insPer === 'an' ? 1 : 12), essence: num(v.kmMois) * 12 * num(v.conso) / 100 * num(v.litre), entretien: num(v.maint), autres: num(v.other) };
+  o.total = o.assurance + o.essence + o.entretien + o.autres; return o;
+}
+const fraisVehicules = s => (s.vehicles || []).reduce((t, v) => t + (v.inBudget === false ? 0 : fraisAn(v).total / 12 * part(v)), 0);
+const investi = v => num(v.price) + num(v.works);
+const cotePrevue = (v, mois, k = 'trend') => cote(v) * Math.pow(1 + Math.max(-99, num(v[k])) / 100, mois / 12);
+/* Vendre maintenant et placer l'argent, ou garder : situation dans n mois */
+function garder(v, mois, taux, k = 'trend') {
+  const val = cotePrevue(v, mois, k), fm = fraisAn(v).total / 12, frais = fm * mois, r = Math.pow(1 + taux / 100, 1 / 12) - 1;
+  let place = cote(v); for (let i = 0; i < mois; i++) place = place * (1 + r) + fm;
+  return { val, frais, place, ecart: val - place };
+}
+const vehicules = s => (s.vehicles || []).reduce((t, v) => t + (v.count === false ? 0 : cote(v) * part(v)), 0);
 function isinValide(x) {
   x = String(x || '').toUpperCase(); if (!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(x)) return false;
   const d = [...x].map(c => parseInt(c, 36)).join(''); let t = 0;
@@ -170,7 +191,8 @@ function projeter(s, prices, now, mois, f) {
   const tx = !livs.length ? 0 : tot > 0 ? livs.reduce((t, a) => t + num(a.balance) * part(a) * num(a.rate), 0) / tot : Math.max(...livs.map(a => num(a.rate)));
   let cash = p0.cash, liv = p0.livret, inv = p0.invest, autre = p0.autre;
   const prets = s.loans.map(l => ({ l, e: echeancier(l), q: part(l) })), opt = { growth: num(f.growth), now }, taux = {};
-  const ri = Math.pow(1 + num(f.rend) / 100, 1 / 12) - 1, pts = [{ ym: now, cash, liv, inv, autre, dettes: p0.dettes, net: p0.net }];
+  const ri = Math.pow(1 + num(f.rend) / 100, 1 / 12) - 1, pts = [{ ym: now, cash, liv, inv, autre: autre + p0.vehicule, dettes: p0.dettes, net: p0.net }];
+  const vs = (s.vehicles || []).filter(v => v.count !== false);
   let epargne = 0, plein = null, decouvert = null, courtMois = 0;
   for (let k = 1; k <= mois; k++) {
     const ym = ymAdd(now, k), y = +ym.slice(0, 4);
@@ -189,11 +211,12 @@ function projeter(s, prices, now, mois, f) {
     liv = liv * (1 + tx / 1200) + vl;
     cash += reste - ep + surplus; epargne += ep;
     if (cash < 0 && !decouvert) decouvert = ym;
-    pts.push({ ym, cash, liv, inv, autre, dettes, net: cash + liv + inv + autre - dettes, revenu: net, dep, pay, ep, reste });
+    const biens = autre + vs.reduce((t, v) => t + cotePrevue(v, k) * part(v), 0);
+    pts.push({ ym, cash, liv, inv, autre: biens, dettes, net: cash + liv + inv + biens - dettes, revenu: net, dep, pay, ep, reste });
   }
   return { pts, epargne, plein, decouvert, courtMois, txLivret: tx };
 }
 
-root.Calc = { B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, isinValide, projeter };
+root.Calc = { B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
 if (typeof module !== 'undefined') module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);

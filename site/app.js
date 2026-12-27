@@ -13,14 +13,14 @@ const jour = d => d ? new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /* ---------- Données : uniquement dans ce navigateur ---------- */
-const vide = () => ({ v: 1, theme: 'auto', accounts: [], positions: [], loans: [], budget: { mode: 'global', global: '', items: [] }, real: {}, income: { steps: [], bonuses: [], cadre: false, other: '', netKnown: '' }, housing: { on: false, mode: 'brut', amount: '', bail: '', charges: '', mrh: '', frais: '', patron: '50', plafond: '', value: '', rooms: '1', rent: '', share: '100', from: '' }, tax: { status: 'seul', firstYear: '', marriage: '', separate: false, partner: '', children: '0', real: '', partnerReal: '', known: {}, capital: {} }, plan: { pct: 20, invest: 50, rend: 5, infl: 2, growth: 0 }, history: [], backup: '' });
+const vide = () => ({ v: 1, theme: 'auto', accounts: [], positions: [], loans: [], vehicles: [], budget: { mode: 'global', global: '', items: [] }, real: {}, income: { steps: [], bonuses: [], cadre: false, other: '', netKnown: '' }, housing: { on: false, mode: 'brut', amount: '', bail: '', charges: '', mrh: '', frais: '', patron: '50', plafond: '', value: '', rooms: '1', rent: '', share: '100', from: '' }, tax: { status: 'seul', firstYear: '', marriage: '', separate: false, partner: '', children: '0', real: '', partnerReal: '', known: {}, capital: {} }, plan: { pct: 20, invest: 50, rend: 5, infl: 2, growth: 0 }, history: [], backup: '' });
 const merge = d => { const v = vide(), o = { ...v, ...d }; for (const k of ['budget', 'income', 'housing', 'tax', 'plan']) o[k] = { ...v[k], ...(d[k] || {}) }; return o; };
 let S = vide(), stockage = true;
 try { const r = localStorage.getItem(KEY); if (r) S = merge(JSON.parse(r)); } catch { stockage = false; }
 let reelles = null; /* données réelles mises de côté pendant l'exemple */
 let prices = null, catalogue = null, view = 'accueil', month = now(), sim = null, horizon = 60, taxYear = Math.max(2026, new Date().getFullYear());
 const save = () => {
-  if (S.accounts.length) { const n = Math.round(Calc.patrimoine(S, prices, now()).net), h = S.history, d = today(); if (h.length && h[h.length - 1].d === d) h[h.length - 1].n = n; else h.push({ d, n }); if (h.length > 2000) h.splice(0, h.length - 2000); }
+  if (S.accounts.length || S.vehicles.length) { const n = Math.round(Calc.patrimoine(S, prices, now()).net), h = S.history, d = today(); if (h.length && h[h.length - 1].d === d) h[h.length - 1].n = n; else h.push({ d, n }); if (h.length > 2000) h.splice(0, h.length - 2000); }
   if (reelles) return;
   try { localStorage.setItem(KEY, JSON.stringify(S)); stockage = true; } catch { stockage = false; toast("L'enregistrement a échoué : exporte une sauvegarde."); }
 };
@@ -97,6 +97,62 @@ function fTitre(p, pre = {}) {
     v.isin = v.isin.toUpperCase().replace(/\s/g, ''); if (v.isin && !Calc.isinValide(v.isin)) return 'Ce code ISIN est invalide : vérifie les 12 caractères.';
     v.manualDate = v.manual ? (p && p.manual === v.manual ? p.manualDate : today()) : ''; if (neuf) S.positions.push({ ...v, id: uid() }); else Object.assign(p, v);
   }, neuf ? null : () => { S.positions = S.positions.filter(x => x !== p); });
+}
+const ETAT = { restaurer: 'À restaurer', moyen: 'État moyen', bon: 'Bon état', excellent: 'Excellent état' }, GENRE = { moto: 'Moto', voiture: 'Voiture', autre: 'Autre' };
+const kms = x => num(x).toLocaleString('fr-FR') + ' km', sousV = v => [v.year, v.version, num(v.km) ? kms(v.km) : ''].filter(Boolean).map(esc).join(' · ');
+const pt = x => (num(x) > 0 ? '+' : '') + num(x).toLocaleString('fr-FR') + ' %';
+function fVehicule(v) {
+  const neuf = !v;
+  form(neuf ? 'Ajouter un véhicule' : 'Modifier le véhicule', [
+    { k: 'type', l: 'Type', t: 'select', o: GENRE }, { k: 'name', l: 'Marque et modèle', r: 1 }, { k: 'version', l: 'Version (facultatif)', h: 'Exemples : démarrage au kick, 2 portes, boîte manuelle.' }, { k: 'year', l: 'Année du modèle', t: 'int' },
+    { k: 'km', l: 'Kilométrage actuel', t: 'int' },
+    { k: 'body', l: 'État de la carrosserie ou des plastiques', t: 'select', o: ETAT }, { k: 'meca', l: 'État de la mécanique', t: 'select', o: ETAT }, { k: 'cycle', l: 'État de la partie cycle', t: 'select', o: ETAT, h: 'Châssis, suspensions, freins et roues. Les trois états comptent autant dans la valeur.' },
+    { k: 'price', l: "Prix d'achat en euros", t: 'num' }, { k: 'buy', l: "Date d'achat", t: 'date' }, { k: 'works', l: 'Restauration et améliorations payées en euros', t: 'num', h: 'Ajoutées au prix d’achat pour calculer la plus-value.' },
+    { k: 'ins', l: 'Assurance en euros', t: 'num' }, { k: 'insPer', l: "Montant de l'assurance", t: 'select', o: { mois: 'Par mois', an: 'Par an' } },
+    { k: 'kmMois', l: 'Kilomètres parcourus par mois', t: 'num', h: 'Une moyenne sur l’année.' }, { k: 'conso', l: 'Consommation en litres aux 100 km', t: 'num' }, { k: 'litre', l: 'Prix du litre de carburant en euros', t: 'num' },
+    { k: 'maint', l: 'Entretien et réparations par an en euros', t: 'num' }, { k: 'other', l: 'Autres frais par an en euros', t: 'num', h: 'Garage, contrôle technique, péages.' },
+    { k: 'inBudget', l: 'Ajouter ces frais à mon budget', t: 'check', h: 'Ne les saisis pas une seconde fois dans tes dépenses.' },
+    { k: 'c1', l: 'Valeur à restaurer en euros', t: 'num' }, { k: 'c2', l: 'Valeur en état moyen en euros', t: 'num' }, { k: 'c3', l: 'Valeur en bon état en euros', t: 'num' }, { k: 'c4', l: 'Valeur en excellent état en euros', t: 'num' },
+    { k: 'manual', l: 'Ma propre estimation en euros (facultatif)', t: 'num', h: 'Remplace le calcul selon l’état.' },
+    { k: 'trendLow', l: 'Évolution par an, scénario prudent en %', t: 'num', neg: 1 }, { k: 'trend', l: 'Évolution par an, scénario central en %', t: 'num', neg: 1, h: 'Exemple : -4 si le véhicule perd 4 % par an.' }, { k: 'trendHigh', l: 'Évolution par an, scénario favorable en %', t: 'num', neg: 1 },
+    { k: 'share', l: 'Ma part en %', t: 'num' }, { k: 'collection', l: 'Véhicule de collection', t: 'check' }, { k: 'count', l: 'Compter sa valeur dans mon patrimoine', t: 'check' }
+  ], v || { type: 'moto', body: 'bon', meca: 'bon', cycle: 'bon', insPer: 'mois', share: '100', count: true, inBudget: true }, x => {
+    if (num(x.share) > 100) return 'Ta part ne peut pas dépasser 100 %.'; if (x.year && !/^(18|19|20)\d\d$/.test(x.year)) return "Saisis l'année sur 4 chiffres.";
+    if (['trendLow', 'trend', 'trendHigh'].some(k => num(x[k]) < -90 || num(x[k]) > 50)) return "L'évolution doit être comprise entre -90 et 50 % par an.";
+    if (neuf) S.vehicles.push({ ...x, id: uid(), asOf: today() }); else Object.assign(v, x);
+  }, neuf ? null : () => { S.vehicles = S.vehicles.filter(x => x !== v); });
+}
+let vh = 60;
+function vVehicule(v) {
+  const c = Calc.cote(v), k = Calc.investi(v), g = c - k, tl = S.accounts.filter(a => KIND[a.type] === 'livret').map(a => num(a.rate)), tx = tl.length ? Math.max(...tl) : 1.7, r = Calc.garder(v, vh, tx), fr = Calc.fraisAn(v), lo = Calc.garder(v, vh, tx, 'trendLow'), hi = Calc.garder(v, vh, tx, 'trendHigh'), an = vh / 12, H = [[12, '1 an'], [36, '3 ans'], [60, '5 ans'], [120, '10 ans']];
+  const l = (n, x, cl = '') => `<tr class="${cl}"><td>${n}</td><td>${x}</td></tr>`, ma = v.buy ? ymDiff(ymOf(v.buy), now()) / 12 : 0;
+  ouvre(`<div class="in"><div class="top"><div><h2>${esc(v.name)}</h2><span class="mut sm">${sousV(v)}</span></div>${ferme}</div>
+  ${c ? `<div class="hero" style="font-size:44px">${eur(c)}</div>${k ? `<p><span class="${cls(g)}">${sg(Math.round(g))}</span> <span class="mut">(${g > 0 ? '+' : ''}${pct(g / k)}) par rapport aux ${eur(k)} investis</span></p>` : '<p class="mut">Saisis le prix d’achat pour voir la plus-value.</p>'}
+  <div class="scroll" style="margin-top:12px"><table>${k ? l("Prix d'achat" + (v.buy ? ', ' + jour(v.buy) : ''), eur(num(v.price))) : ''}${num(v.works) ? l('Restauration et améliorations', eur(num(v.works))) : ''}${k && ma >= 1 ? l('Évolution moyenne depuis l’achat', (x => (x > 0 ? '+' : '') + pct(x) + ' par an')(Math.pow(c / k, 1 / ma) - 1)) : ''}${l('État', `Carrosserie : ${ETAT[v.body].toLowerCase()}<br>Mécanique : ${ETAT[v.meca].toLowerCase()}<br>Partie cycle : ${ETAT[v.cycle].toLowerCase()}`)}${l('Estimation', num(v.manual) ? 'la tienne' : 'au ' + jour(v.asOf))}</table></div>
+  <h3 style="margin-top:26px">Valeur possible dans les prochaines années</h3><div class="seg">${H.map(([m, t]) => `<button data-h="${m}" aria-pressed="${m === vh}">${t}</button>`).join('')}</div><div class="chart" id="vc" data-l="Valeur estimée du véhicule selon trois scénarios"></div>
+  <div class="scroll"><table><tr><th>Dans ${an} an${an > 1 ? 's' : ''}</th><th>Prudent</th><th>Central</th><th>Favorable</th></tr><tr><td>Par an</td><td>${pt(v.trendLow)}</td><td>${pt(v.trend)}</td><td>${pt(v.trendHigh)}</td></tr><tr class="tot"><td>Valeur</td><td>${eur(lo.val)}</td><td>${eur(r.val)}</td><td>${eur(hi.val)}</td></tr></table></div>
+  <h3 style="margin-top:26px">Ce qu’il te coûte</h3>${fr.total ? `<div class="scroll"><table><tr><th></th><th>Par mois</th><th>Par an</th></tr>${[['Assurance', fr.assurance], [`Carburant${num(v.kmMois) ? ', ' + kms(num(v.kmMois) * 12) + ' par an' : ''}`, fr.essence], ['Entretien et réparations', fr.entretien], ['Autres frais', fr.autres], ['Total', fr.total]].filter((x, i) => x[1] || i === 4).map((x, i, a) => `<tr class="${i === a.length - 1 ? 'tot' : ''}"><td>${x[0]}</td><td>${eur(x[1] / 12)}</td><td>${eur(x[1])}</td></tr>`).join('')}</table></div>${num(v.km) && num(v.kmMois) ? `<p class="sm mut" style="margin-top:8px">Il aurait environ ${kms(num(v.km) + num(v.kmMois) * vh)} dans ${an} an${an > 1 ? 's' : ''}.</p>` : ''}` : '<p class="mut">Ajoute l’assurance, le carburant et l’entretien avec « Modifier ».</p>'}
+  ${num(v.kmMois) && !fr.essence ? '<p class="mut">Le carburant n’est pas compté : ajoute la consommation et le prix du litre.</p>' : ''}
+  <div class="box"><h3>Garder ou vendre ?</h3><div class="scroll"><table>${l('Garder : valeur centrale', eur(r.val))}${l(`Vendre : argent et frais évités, placés à ${tx.toLocaleString('fr-FR')} %`, eur(r.place))}${l(r.ecart >= 0 ? 'Avantage à garder' : 'Coût de le garder', eur(Math.abs(r.ecart)), 'tot')}</table></div><p class="sm mut" style="margin-top:8px">${r.ecart >= 0 ? 'Dans le scénario central, le garder serait plus rentable.' : 'Dans le scénario central, le vendre serait plus rentable. C’est aussi le prix du plaisir de l’utiliser.'}${fr.total ? '' : ' Ajoute tes frais annuels pour un résultat réaliste.'}</p></div>
+  ${v.collection ? `<div class="note">${c > 5000 ? `Vendu ce prix, un véhicule de collection peut être soumis à une taxe d’environ ${eur(c * .065)} (6,5 % du prix), ou, au choix, à l’impôt sur la plus-value.` : 'Un véhicule de collection vendu 5 000 € ou moins n’est pas taxé.'} <a href="https://www.economie.gouv.fr/particuliers/vente-objet-precieux-fiscalite-taxe" target="_blank" rel="noreferrer">Règles officielles</a></div>` : ''}` : '<p>Aucune valeur pour cet état. Touche « Modifier » pour saisir ton estimation.</p>'}
+  ${v.source ? `<p class="sm mut" style="margin-top:14px">${esc(v.source)}</p>` : ''}<p class="sm mut" style="margin-top:8px">Ces valeurs sont des estimations, et l’avenir n’est qu’une hypothèse.</p>
+  <div class="acts"><button class="pill main wide" id="ve">Modifier</button></div></div>`);
+  $('#ve').onclick = () => fVehicule(v); dlg.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { const y = dlg.scrollTop; vh = +b.dataset.h; vVehicule(v); dlg.scrollTop = y; });
+  if (c) { const n = vh <= 36 ? vh : vh / 12, p = vh / n, ix = [...Array(n + 1).keys()], s = k => ix.map(i => Calc.cotePrevue(v, i * p, k)); courbe($('#vc'), [{ n: 'Prudent', c: 'var(--mut)', dash: 1, pts: s('trendLow') }, { n: 'Favorable', c: 'var(--mut)', dash: 1, pts: s('trendHigh') }, { n: 'Central', c: 'var(--s1)', pts: s('trend') }], ix.map(i => { const m = ymAdd(now(), i * p); return { s: moisTxt(m, { month: 'short', year: 'numeric' }), l: moisTxt(m) }; }), 210); }
+}
+/* Fiche : modèles et estimations préparés à part. Ne touche à aucune autre donnée. */
+const EXTRA = ['version', 'conso', 'litre'], COTES = ['c1', 'c2', 'c3', 'c4', 'trendLow', 'trend', 'trendHigh', 'source', 'asOf'];
+function lisFiche(t) {
+  const f = JSON.parse(t); if (f.app !== 'mes-comptes-fiche' || !Array.isArray(f.vehicles) || f.vehicles.length > 100) throw 0; let n = 0, m = 0;
+  for (const x of f.vehicles) {
+    const o = {}; for (const k of ['ref', 'type', 'name', 'year', ...EXTRA, ...COTES]) o[k] = typeof x[k] === 'string' || typeof x[k] === 'number' ? String(x[k]).slice(0, 600) : ''; if (!o.name) continue; if (!GENRE[o.type]) o.type = 'autre'; if (!/^\d{4}-\d\d-\d\d$/.test(o.asOf)) o.asOf = today();
+    const a = o.ref && S.vehicles.find(v => v.ref === o.ref); if (a) { for (const k of COTES) a[k] = o[k]; m++; } else { S.vehicles.push({ ...o, id: uid(), body: 'bon', meca: 'bon', cycle: 'bon', km: '', price: '', buy: '', works: '', ins: '', insPer: 'mois', kmMois: '', maint: '', other: '', manual: '', share: '100', collection: x.collection === true, count: true, inBudget: true }); n++; }
+  }
+  return [n, m];
+}
+function fiche() {
+  ouvre(`<form><div class="top"><h2>Importer une fiche</h2>${ferme}</div><p>Une fiche ajoute des véhicules avec leurs valeurs estimées. Tes comptes, tes prix d’achat et l’état choisi ne changent pas.</p><label class="f">Fichier<br><input type="file" id="fi" style="margin-top:10px"></label><div class="err" role="alert"></div><div class="acts"><button class="pill main wide">Importer</button></div></form>`);
+  $('form', dlg).onsubmit = async e => { e.preventDefault(); const f = $('#fi').files[0]; if (!f) return $('.err', dlg).textContent = 'Choisis un fichier.'; try { const [n, m] = lisFiche(await f.text()); dlg.close(); save(); render(); toast(`${n} ajouté${n > 1 ? 's' : ''}, ${m} mis à jour`); } catch { $('.err', dlg).textContent = 'Ce fichier n’est pas une fiche valide.'; } };
 }
 function fPret(l) {
   const neuf = !l;
@@ -178,21 +234,23 @@ const engr = `<button class="gear" data-a="reglages" aria-label="Réglages et sa
 const tete = t => `${reelles ? '<div class="ex"><span>Données fictives</span><button data-a="finEx">Quitter l’exemple</button></div>' : ''}<div class="top"><h1>${t}</h1>${engr}</div>`;
 const ini = s => esc(String(s).replace(/[^\p{L}\p{N} ]/gu, ' ').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase());
 const ligne = (a, av, t, st, v, sv = '', c = '') => `<button class="row" data-a="${a}"><span class="av" aria-hidden="true">${av}</span><span class="t"><strong>${esc(t)}</strong><span>${st}</span></span><span class="v"><strong class="num">${v}</strong><span class="${c}">${sv}</span></span></button>`;
-const POCHES = [['cash', 'Comptes courants', 'var(--s1)'], ['livret', 'Livrets', 'var(--s2)'], ['invest', 'Placements', 'var(--s3)'], ['autre', 'Autres biens', 'var(--s4)']];
+const POCHES = [['cash', 'Comptes courants', 'var(--s1)'], ['livret', 'Livrets', 'var(--s2)'], ['invest', 'Placements', 'var(--s3)'], ['vehicule', 'Véhicules', 'var(--s4)'], ['autre', 'Autres biens', 'var(--s5)']];
 const V = {
   accueil() {
     const p = Calc.patrimoine(S, prices, now());
-    if (!S.accounts.length && !S.loans.length) return tete('Patrimoine') + `<div class="hero">0 €</div><p style="max-width:46ch">Ajoute tes comptes pour voir l'ensemble de ton argent au même endroit. Tout reste sur cet appareil.</p><div class="acts"><button class="pill main" data-a="compte+">Ajouter un compte</button><button class="pill" data-a="exemple">Voir un exemple</button><button class="pill" data-a="importer">Importer une sauvegarde</button></div>`;
+    if (!S.accounts.length && !S.loans.length && !S.vehicles.length) return tete('Patrimoine') + `<div class="hero">0 €</div><p style="max-width:46ch">Ajoute tes comptes pour voir l'ensemble de ton argent au même endroit. Tout reste sur cet appareil.</p><div class="acts"><button class="pill main" data-a="compte+">Ajouter un compte</button><button class="pill" data-a="exemple">Voir un exemple</button><button class="pill" data-a="importer">Importer une sauvegarde</button></div>`;
     const h = S.history, ref = h.filter(x => x.d.slice(0, 7) < now()).pop(), d = ref ? p.net - ref.n : 0, pos = POCHES.filter(k => p[k[0]] > 0), tot = pos.reduce((t, k) => t + p[k[0]], 0);
     const parB = {}; for (const a of S.accounts) (parB[a.bank] ??= []).push(a);
-    const vieux = S.accounts.length && !reelles && (!S.backup || (Date.now() - Date.parse(S.backup)) / 864e5 > 30);
+    const vieux = (S.accounts.length || S.vehicles.length) && !reelles && (!S.backup || (Date.now() - Date.parse(S.backup)) / 864e5 > 30);
     return tete('Patrimoine') + `<div class="two"><div><div class="hero">${eur(p.net)}</div>${ref ? `<p class="${cls(d)}">${sg(Math.round(d))} <span class="mut">depuis le ${jour(ref.d)}</span></p>` : '<p class="mut">Patrimoine net, emprunts déduits</p>'}
     ${h.length > 1 ? '<div class="chart" id="ch" data-l="Évolution du patrimoine net"></div>' : ''}
     ${tot ? `<div class="bar">${pos.map(k => `<i style="flex:${p[k[0]]};background:${k[2]}"></i>`).join('')}</div>` : ''}${pos.map(k => `<div class="row"><i class="key" style="background:${k[2]}"></i><span class="t">${k[1]}</span><span class="v"><strong class="num">${eur(p[k[0]])}</strong><span>${pct(p[k[0]] / tot, 0)}</span></span></div>`).join('')}
     ${p.dettes ? `<div class="row"><i class="key" style="background:var(--mut)"></i><span class="t">Emprunts restants</span><span class="v"><strong class="num">${eur(-p.dettes)}</strong></span></div>` : ''}
     ${vieux ? '<div class="note">Tes données ne sont que sur cet appareil. Fais une sauvegarde pour ne pas les perdre.<div class="acts"><button class="pill main" data-a="exporter">Sauvegarder</button></div></div>' : ''}</div>
     <section><div class="head"><h2>Comptes</h2><button class="pill" data-a="compte+">Ajouter</button></div>${Object.entries(parB).sort((a, b) => a[0].localeCompare(b[0])).map(([b, l]) => l.map(a => { const v = Calc.valeurCompte(S, a, prices), q = Calc.part(a), sur = KIND[a.type] === 'livret' && num(a.cap) && v > num(a.cap); return ligne('compte:' + a.id, ini(b), nomCompte(a), esc(b), eur(v * q, 2), q < 1 ? `Ma part, sur ${eur(v)}` : sur ? 'Au-dessus du plafond' : num(a.rate) ? esc(String(a.rate).replace('.', ',')) + ' %' : ''); }).join('')).join('') || '<p class="empty">Aucun compte.</p>'}
-    ${S.accounts.length ? '<div class="acts"><button class="pill wide" data-a="soldes">Mettre à jour les soldes</button></div>' : ''}</section></div>`;
+    ${S.accounts.length ? '<div class="acts"><button class="pill wide" data-a="soldes">Mettre à jour les soldes</button></div>' : ''}</section></div>
+    <section><div class="head"><h2>Véhicules</h2><button class="pill" data-a="vehicule+">Ajouter</button></div>${S.vehicles.map(v => { const c = Calc.cote(v), k = Calc.investi(v), g = c - k; return ligne('vehicule:' + v.id, ini(v.name), v.name, sousV(v), c ? eur(c * Calc.part(v)) : 'À estimer', c && k ? sg(Math.round(g * Calc.part(v))) : k ? '' : 'Prix d’achat à saisir', c && k ? cls(g) : ''); }).join('') || '<p class="empty">Ajoute une moto ou une voiture pour suivre sa valeur.</p>'}
+    <div class="acts"><button class="pill" data-a="fiche">Importer une fiche</button></div></section>`;
   },
   placements() {
     const cs = S.accounts.filter(inv); let val = 0, cout = 0, jourV = 0, sansJ = 0;
@@ -207,7 +265,7 @@ const V = {
   budget() {
     const y = +month.slice(0, 4), p = Calc.paie(S, month), t = Calc.impotAnnee(S, y), net = p.net - p.imposable * t.taux, dep = Calc.budgetMois(S, month);
     const pr = S.loans.map(l => ({ l, e: Calc.echeancier(l) })).map(o => ({ ...o, st: Calc.etatPret(o.l, month, o.e) })), pay = pr.reduce((s, o) => s + o.st.pay * Calc.part(o.l), 0);
-    const real = S.real[month], cat = S.budget.mode === 'cat', rTot = real ? Object.entries(real).filter(([k]) => cat ? k !== 'total' : true).reduce((s, [, v]) => s + num(v), 0) : null, reste = net - dep - pay;
+    const real = S.real[month], cat = S.budget.mode === 'cat', fv = Calc.fraisVehicules(S), rTot = real ? Object.entries(real).filter(([k]) => cat ? k !== 'total' : true).reduce((s, [, v]) => s + num(v), 0) : null, reste = net - dep - pay;
     const act = S.budget.items.filter(i => Calc.posteActif(i, month)), autres = S.budget.items.filter(i => !Calc.posteActif(i, month));
     const lp = i => ligne('poste:' + i.id, ini(i.cat), i.name, esc({ mois: 'par mois', trimestre: 'par trimestre', semestre: 'tous les six mois', an: 'par an' }[i.freq]) + (num(i.share) && num(i.share) < 100 ? ` · ma part ${esc(i.share)} %` : ''), eur(Calc.posteMois(i), 2), i.freq !== 'mois' ? 'en moyenne par mois' : '');
     return tete('Budget') + `<div class="head"><button class="gear" data-a="mois:-1" aria-label="Mois précédent"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>${moisTxt(month)}</h2><button class="gear" data-a="mois:1" aria-label="Mois suivant"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
@@ -215,10 +273,11 @@ const V = {
     <div class="tiles"><div><b>${eur(net)}</b><span>Net après impôt estimé</span></div><div><b>${eur(dep)}</b><span>Dépenses prévues</span></div><div><b>${eur(pay)}</b><span>Emprunts</span></div><div><b>${rTot == null ? '–' : eur(rTot)}</b><span>Dépenses réelles</span></div></div>
     ${!S.income.steps.length ? '<div class="note">Ajoute ton salaire pour calculer ce qu’il te reste.<div class="acts"><button class="pill main" data-a="salaire+">Ajouter mon salaire</button></div></div>' : ''}
     ${S.housing.on && (p.R || p.P) ? '<div class="note">Le montant du logement retiré de ton salaire est déjà déduit du net. Ne l’ajoute pas dans les dépenses.</div>' : ''}
+    ${fv ? `<p class="sm mut" style="margin-top:12px">Dépenses prévues, dont ${eur(fv)} pour tes véhicules.</p>` : ''}
     ${rTot != null ? `<div class="meter"><i class="${rTot > dep ? 'over' : ''}" style="width:${Math.min(100, dep ? rTot / dep * 100 : 100)}%"></i></div><p class="sm mut" style="margin-top:6px">${rTot > dep ? eur(rTot - dep) + ' au-dessus du budget' : eur(dep - rTot) + ' sous le budget'}</p>` : ''}
     <div class="acts"><button class="pill" data-a="reel">${real ? 'Modifier les dépenses réelles' : 'Saisir les dépenses réelles'}</button></div></div>
     <div><section><div class="head"><h2>Dépenses prévues</h2>${cat ? '<button class="pill" data-a="poste+">Ajouter</button>' : ''}</div><div class="seg"><button data-a="bmode:global" aria-pressed="${!cat}">Budget global</button><button data-a="bmode:cat" aria-pressed="${cat}">Par catégorie</button></div>
-    ${cat ? CATS.map(c => { const l = act.filter(i => i.cat === c), r = real ? num(real[c]) : 0, pv = l.reduce((s, i) => s + Calc.posteMois(i), 0); return l.length || r ? `<div style="margin-top:14px"><div class="head" style="margin:0"><h3>${c}</h3><span class="num sm">${real ? eur(r) + ' sur ' : ''}${eur(pv)}</span></div>${real ? `<div class="meter"><i class="${r > pv ? 'over' : ''}" style="width:${Math.min(100, pv ? r / pv * 100 : 100)}%"></i></div>` : ''}${l.map(lp).join('')}</div>` : ''; }).join('') || '<p class="empty">Ajoute ton loyer, tes courses, tes abonnements…</p>' : `<label class="f" for="bg">Montant mensuel en euros<input id="bg" inputmode="decimal" value="${esc(S.budget.global)}"></label>`}
+    ${cat ? CATS.map(c => { const l = act.filter(i => i.cat === c), r = real ? num(real[c]) : 0, vs = c === 'Véhicules' ? S.vehicles.filter(v => v.inBudget !== false && Calc.fraisAn(v).total) : [], pv = l.reduce((s, i) => s + Calc.posteMois(i), 0) + (vs.length ? fv : 0); return l.length || r || vs.length ? `<div style="margin-top:14px"><div class="head" style="margin:0"><h3>${c}</h3><span class="num sm">${real ? eur(r) + ' sur ' : ''}${eur(pv)}</span></div>${real ? `<div class="meter"><i class="${r > pv ? 'over' : ''}" style="width:${Math.min(100, pv ? r / pv * 100 : 100)}%"></i></div>` : ''}${l.map(lp).join('')}${vs.map(v => ligne('vehicule:' + v.id, ini(v.name), v.name, 'Assurance, carburant, entretien', eur(Calc.fraisAn(v).total / 12 * Calc.part(v), 2), 'en moyenne par mois')).join('')}</div>` : ''; }).join('') || '<p class="empty">Ajoute ton loyer, tes courses, tes abonnements…</p>' : `<label class="f" for="bg">Montant mensuel en euros<input id="bg" inputmode="decimal" value="${esc(S.budget.global)}"></label>`}
     ${cat && autres.length ? `<details><summary>Dépenses inactives ce mois-ci</summary>${autres.map(lp).join('')}</details>` : ''}</section>
     <section><div class="head"><h2>Emprunts</h2><button class="pill" data-a="pret+">Ajouter</button></div>${pr.map(({ l, e, st }) => { const q = Calc.part(l), T = {}; for (const r of e.rows) { const a = T[r.ym.slice(0, 4)] ??= { pay: 0, int: 0, crd: 0 }; a.pay += r.pay * q; a.int += r.int * q; a.crd = r.crd * q; } return `<div style="margin-bottom:12px">${ligne('pret:' + l.id, ini(PRETS[l.type]), l.name || PRETS[l.type], st.etat === 'en cours' ? 'Jusqu’en ' + moisTxt(e.fin) : st.etat === 'à venir' ? 'Débute en ' + moisTxt(ymOf(l.start)) : 'Terminé en ' + moisTxt(e.fin), eur(st.etat === 'à venir' ? num(l.amount) * q : st.crd * q), st.etat === 'à venir' ? 'à emprunter' : 'restant dû')}<details style="margin:0"><summary>${eur(e.mens * q, 2)} par mois · coût total ${eur(e.cout * q)}</summary><div class="scroll"><table><tr><th>Année</th><th>Payé</th><th>dont intérêts</th><th>Restant dû</th></tr>${Object.entries(T).map(([a, r]) => `<tr><td>${a}</td><td>${eur(r.pay)}</td><td>${eur(r.int)}</td><td>${eur(r.crd)}</td></tr>`).join('')}</table></div></details></div>`; }).join('') || '<p class="empty">Aucun emprunt.</p>'}</section></div></div>`;
   },
@@ -273,7 +332,7 @@ function dessine() {
   if (r.plein) al.push(`Tes livrets atteindraient leur plafond en ${moisTxt(r.plein)}. Le surplus reste sur tes comptes courants.`);
   $('#pl').innerHTML = `${base ? '<div class="legend"><span><i class="key" style="background:var(--s1)"></i>Test</span><span><i class="key" style="background:var(--s2)"></i>Mon plan (pointillés)</span></div>' : ''}${al.map(a => `<div class="note warn">${a}</div>`).join('')}<div class="tiles"><div><b>${eur(m1.ep)}</b><span>Épargné le mois prochain</span></div><div><b>${eur(r.epargne)}</b><span>Épargné au total</span></div><div><b>${eur(fin.inv)}</b><span>Placements à la fin</span></div><div><b>${eur(fin.liv + fin.cash)}</b><span>Livrets et comptes à la fin</span></div></div>`;
   const rows = r.pts.filter((p, i) => i && (horizon <= 12 || i === r.pts.length - 1 || p.ym.endsWith('-12')));
-  $('#pt').innerHTML = `<details><summary>Voir le détail ${horizon <= 12 ? 'par mois' : 'par année'}</summary><div class="scroll"><table><tr><th>Fin de</th><th>Comptes</th><th>Livrets</th><th>Placements</th><th>Emprunts</th><th>Net</th></tr>${rows.map(p => `<tr><td>${moisTxt(p.ym, { month: 'short', year: 'numeric' })}</td><td>${eur(p.cash)}</td><td>${eur(p.liv)}</td><td>${eur(p.inv)}</td><td>${eur(-p.dettes)}</td><td>${eur(p.net)}</td></tr>`).join('')}</table></div></details><p class="sm mut" style="margin-top:12px">Projection en euros courants, sans l'impôt sur les gains. Le taux actuel des livrets (${r.txLivret.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %) est supposé constant. Un rendement en bourse n'est jamais garanti.</p>`;
+  $('#pt').innerHTML = `<details><summary>Voir le détail ${horizon <= 12 ? 'par mois' : 'par année'}</summary><div class="scroll"><table><tr><th>Fin de</th><th>Comptes</th><th>Livrets</th><th>Placements</th><th>Biens</th><th>Emprunts</th><th>Net</th></tr>${rows.map(p => `<tr><td>${moisTxt(p.ym, { month: 'short', year: 'numeric' })}</td><td>${eur(p.cash)}</td><td>${eur(p.liv)}</td><td>${eur(p.inv)}</td><td>${eur(p.autre)}</td><td>${eur(-p.dettes)}</td><td>${eur(p.net)}</td></tr>`).join('')}</table></div></details><p class="sm mut" style="margin-top:12px">Projection en euros courants, sans l'impôt sur les gains. Le taux actuel des livrets (${r.txLivret.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %) est supposé constant. Un rendement en bourse n'est jamais garanti.${S.vehicles.length ? ' Tes véhicules suivent leur scénario central.' : ''}</p>`;
 }
 function render(haut) {
   theme(); document.title = 'Mes comptes';
@@ -288,7 +347,7 @@ async function cherche(q) {
   const b = $('#qr'), t = plat(q.trim()); if (!t) { b.hidden = true; return; }
   if (!catalogue) { try { catalogue = await charge('catalogue.json'); } catch { catalogue = []; } if ($('#q')?.value !== q) return; }
   const isin = q.trim().toUpperCase().replace(/\s/g, ''), mots = t.split(/\s+/), res = [];
-  for (const c of catalogue) { const n = plat(c[1]), tk = plat(c[2] || ''); let sc = 0; if (c[0] === isin) sc = 9; else if (tk === t) sc = 8; else if (n.startsWith(t)) sc = 6; else if (mots.every(m => n.includes(m))) sc = 4; else if (t.length > 3 && c[0].startsWith(isin)) sc = 3; if (sc) res.push([sc, c]); }
+  for (const c of catalogue) { const n = plat(c[1]).replace(/^am (?!undi)/, 'amundi ').replace(/^ishare /, 'ishares '), tk = plat(c[2] || ''); let sc = 0; if (c[0] === isin) sc = 9; else if (tk === t) sc = 8; else if (n.startsWith(t)) sc = 6; else if (mots.every(m => n.includes(m))) sc = 4; else if (t.length > 3 && c[0].startsWith(isin)) sc = 3; if (sc) res.push([sc, c]); }
   res.sort((a, b) => b[0] - a[0] || a[1][1].length - b[1][1].length);
   const T = res.slice(0, 8).map(r => r[1]), br = COURTIERS.filter(x => plat(x).includes(t)).slice(0, 4), ok = Calc.isinValide(isin);
   b.hidden = false;
@@ -331,7 +390,8 @@ function exemple() {
     budget: { mode: 'cat', global: '1500', items: [{ id: '1', name: 'Loyer', cat: 'Loyer', amount: '690', freq: 'mois', share: '100' }, { id: '2', name: 'Courses', cat: 'Courses', amount: '260', freq: 'mois', share: '100' }, { id: '3', name: 'Téléphone et internet', cat: 'Abonnements', amount: '38', freq: 'mois', share: '100' }, { id: '4', name: 'Assurance', cat: 'Assurances', amount: '180', freq: 'an', share: '100' }, { id: '5', name: 'Sorties', cat: 'Restaurants et sorties', amount: '170', freq: 'mois', share: '100' }] },
     real: { [now()]: { Loyer: '690', Courses: '291', Abonnements: '38', 'Restaurants et sorties': '124' } },
     income: { steps: [{ id: 's', gross: '32000', from: y - 1 + '-01-01' }], bonuses: [{ id: 'z', name: 'Prime annuelle', gross: '1200', date: y + '-06-15', yearly: true }], cadre: false, other: '40', netKnown: '' },
-    tax: { firstYear: '2025' }, history: [-5, -4, -3, -2, -1].map((n, i) => ({ d: d(n).slice(0, 8) + '05', n: [1450, 2100, 2580, 3390, 3900][i] })) });
+    vehicles: [{ id: 'v', type: 'moto', name: 'Moto Exemple 500', year: '1990', version: '', km: '38000', body: 'bon', meca: 'bon', cycle: 'moyen', price: '1900', buy: y - 4 + '-05-10', works: '350', ins: '14', insPer: 'mois', kmMois: '120', conso: '5.5', litre: '1.8', maint: '110', other: '', inBudget: true, c1: '900', c2: '1800', c3: '2600', c4: '3700', trendLow: '-3', trend: '1', trendHigh: '4', share: '100', count: true, collection: true, asOf: today() }],
+    tax: { firstYear: '2025' }, history: [-5, -4, -3, -2, -1].map((n, i) => ({ d: d(n).slice(0, 8) + '05', n: [4050, 4700, 5180, 5990, 6500][i] })) });
   sim = null; save(); render(1);
 }
 
@@ -339,6 +399,7 @@ function exemple() {
 const trouve = (l, id) => l.find(x => x.id === id);
 const A = {
   reglages, exporter, importer, exemple, soldes: fSoldes, reel: fReel, paie: fPaie, logement: fLogement, situation: fImpot, revenus: () => fRevenus(taxYear),
+  'vehicule+': () => fVehicule(), vehicule: id => vVehicule(trouve(S.vehicles, id)), fiche,
   finEx() { S = reelles; reelles = null; sim = null; render(1); }, 'compte+': () => fCompte(), 'invest+': () => fCompte(null, { type: 'pea' }), 'poste+': () => fPoste(), 'pret+': () => fPret(), 'salaire+': () => fSalaire(), 'prime+': () => fPrime(),
   compte: id => fCompte(trouve(S.accounts, id)), titre: id => fTitre(trouve(S.positions, id)), poste: id => fPoste(trouve(S.budget.items, id)), pret: id => fPret(trouve(S.loans, id)), salaire: id => fSalaire(trouve(S.income.steps, id)), prime: id => fPrime(trouve(S.income.bonuses, id)),
   mois: n => { month = ymAdd(month, +n); render(); }, bmode: m => { S.budget.mode = m; save(); render(); }, hor: m => { horizon = +m; render(); }, an: a => { taxYear = +a; render(); },
