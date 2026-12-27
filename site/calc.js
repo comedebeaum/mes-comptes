@@ -1,0 +1,199 @@
+/* Moteur de calcul : aucune donnée personnelle, aucun accès réseau. */
+(function (root) {
+'use strict';
+const R2 = x => Math.round(x * 100) / 100;
+const num = v => { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/[\s\u202f\u00a0€%]/g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
+
+/* Barèmes. Sources et réserves affichées dans l'onglet Impôts. */
+const B = {
+  tranches: [[11855, 0], [30230, .11], [86438, .30], [185919, .41], [Infinity, .45]],
+  decote: { seul: 915, couple: 1513, taux: .4525 },
+  demiPart: 1847, abattMin: 509, abattMax: 14555, seuilRecouvrement: 61,
+  pfuIR: .128, ps: .186,
+  pmss: { 2026: 4005, 2027: 4075 },
+  /* Avantage logement 2026 : [coefficient du plafond mensuel, 1 pièce, par pièce] */
+  logement: [[.5, 79.7, 42.6], [.6, 93, 59.7], [.7, 106.2, 79.7], [.9, 119.4, 99.5], [1.1, 146.4, 126.1], [1.3, 172.6, 152.4], [1.5, 199.4, 185.7], [Infinity, 225.6, 212.3]]
+};
+const pmss = y => y <= 2026 ? B.pmss[2026] : B.pmss[2027];
+
+/* Mois au format AAAA-MM */
+const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number), t = y * 12 + m - 1 + n; return Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0'); };
+const ymDiff = (a, b) => { const [y, m] = a.split('-').map(Number), [Y, M] = b.split('-').map(Number); return (Y - y) * 12 + M - m; };
+const ymOf = d => String(d || '').slice(0, 7);
+
+/* Cotisations salariales du privé, taux au 1er janvier 2026 */
+function cotisations(base, y, cadre) {
+  const P = pmss(y), t1 = Math.min(base, P), t2 = Math.max(0, Math.min(base, 8 * P) - P);
+  const soc = t1 * (.069 + .0315 + .0086) + base * .004 + t2 * (.0864 + .0108) + (base > P ? (t1 + t2) * .0014 : 0) + (cadre ? Math.min(base, 4 * P) * .00024 : 0);
+  const a = Math.min(base, 4 * P) * .9825 + Math.max(0, base - 4 * P);
+  return { soc, csgDed: a * .068, csgNon: a * .029, total: soc + a * .097 };
+}
+function forfaitLogement(brutMensuel, pieces, y) {
+  const r = brutMensuel / pmss(y), t = B.logement.find(l => r < l[0]);
+  return pieces > 1 ? t[2] * pieces : t[1];
+}
+
+function brutMensuel(s, ym, growth = 0, now = ym) {
+  let step = null;
+  for (const e of s.income.steps) if (e.from && e.from.slice(0, 7) <= ym && (!step || e.from >= step.from)) step = e;
+  if (!step) return 0;
+  const from = step.from.slice(0, 7) > now ? step.from.slice(0, 7) : now, m = Math.max(0, ymDiff(from, ym));
+  return num(step.gross) / 12 * Math.pow(1 + growth / 100, Math.floor(m / 12));
+}
+function primes(s, ym) {
+  return s.income.bonuses.reduce((t, b) => { const d = ymOf(b.date); return t + (d && (d === ym || (b.yearly && d <= ym && d.slice(5) === ym.slice(5))) ? num(b.gross) : 0); }, 0);
+}
+/* Fiche de paie simplifiée. avec=false : même brut, sans avantage logement. */
+function paie(s, ym, opt = {}) {
+  const y = +ym.slice(0, 4), h = s.housing, avec = opt.avec !== false;
+  const G = brutMensuel(s, ym, opt.growth, opt.now), prime = opt.sansPrime ? 0 : primes(s, ym);
+  const on = avec && G > 0 && h.on && (!h.from || ymOf(h.from) <= ym);
+  const L = num(h.rent) * (h.share === '' || h.share == null ? 1 : num(h.share) / 100);
+  let R = 0, F = 0, P = 0;
+  if (on) {
+    const libre = h.value === '' || h.value == null, forf = b => forfaitLogement(b, num(h.rooms) || 1, y);
+    if (h.mode === 'echange') {
+      /* L'employeur paie les dépenses ; le brut baisse à coût employeur constant.
+         Le forfait dépend du brut après baisse : on itère. */
+      const tp = num(h.patron) / 100, D = (num(h.bail) + num(h.mrh)) * (1 + num(h.frais) / 100) + num(h.charges);
+      F = libre ? forf(G) : num(h.value);
+      for (let k = 0; k < 12; k++) { R = (D + F * tp) / (1 + tp); if (libre) F = forf(G - R); }
+      R = (D + F * tp) / (1 + tp);
+    } else {
+      if (h.mode === 'brut') R = num(h.amount); else P = num(h.amount);
+      F = libre ? Math.max(0, forf(G - R) - (h.mode === 'net' ? P : 0)) : num(h.value);
+    }
+  }
+  const base = Math.max(0, G + prime - R + F), c = cotisations(base, y, s.income.cadre);
+  const autres = G > 0 ? num(s.income.other) : 0;
+  let net = base - c.total - F - P - autres;
+  const known = num(s.income.netKnown);
+  if (known && G > 0 && avec && !opt.growth && !opt.calc) { const c0 = cotisations(Math.max(0, base - prime), y, s.income.cadre); net = known + prime - (c.total - c0.total); }
+  return { G, prime, R, F, P, L, base, cot: c.total, autres, net: G || prime ? net : 0, imposable: base - c.soc - c.csgDed };
+}
+
+/* Impôt sur le revenu */
+const bareme = q => { let t = 0, bas = 0; for (const [h, r] of B.tranches) { if (q > bas) t += (Math.min(q, h) - bas) * r; bas = h; } return t; };
+function impot(rni, couple, enfants = 0) {
+  const base = couple ? 2 : 1, parts = base + (enfants <= 2 ? enfants * .5 : enfants - 1);
+  rni = Math.max(0, rni);
+  const brut = Math.max(bareme(rni / parts) * parts, bareme(rni / base) * base - (parts - base) * 2 * B.demiPart);
+  const dec = Math.min(brut, Math.max(0, (couple ? B.decote.couple : B.decote.seul) - B.decote.taux * brut));
+  let net = Math.round(brut - dec); if (net < B.seuilRecouvrement) net = 0;
+  const q = rni / parts, tmi = B.tranches.find(t => q <= t[0])[1];
+  return { brut, decote: dec, net, tmi, parts };
+}
+const abattre = (sal, reels) => reels > 0 ? { v: Math.min(sal, reels), type: 'réels' } : { v: Math.min(sal, Math.max(B.abattMin, Math.min(B.abattMax, sal * .1))), type: '10 %' };
+
+function salaireAnnuel(s, y, opt) {
+  const o = { net: 0, imposable: 0, brut: 0, prime: 0, mois: 0 };
+  for (let m = 1; m <= 12; m++) { const p = paie(s, y + '-' + String(m).padStart(2, '0'), opt); o.net += p.net; o.imposable += p.imposable; o.brut += p.G + p.prime; o.prime += p.prime; if (p.G) o.mois++; }
+  return o;
+}
+function impotAnnee(s, y, opt = {}) {
+  const t = s.tax, sal = salaireAnnuel(s, y, opt), ov = num((t.known || {})[y]);
+  const moi = opt.avec !== false && ov ? ov : sal.imposable;
+  const attached = t.firstYear && y < +t.firstYear;
+  const my = t.marriage ? +t.marriage.slice(0, 4) : null, marie = t.status === 'marie' || (my && y >= my), anneeMariage = !!my && y === my && t.status !== 'marie';
+  const cj = marie ? num(t.partner) : 0, enf = Math.max(0, Math.floor(num(t.children)));
+  const cap = (t.capital || {})[y] || {}, div = num(cap.div), pv = num(cap.gain), int = num(cap.int);
+  const aMoi = abattre(moi, num(t.real)), aCj = abattre(cj, num(t.partnerReal));
+  const seul = impot(moi - aMoi.v, false, marie ? 0 : enf), seulCj = impot(cj - aCj.v, false, enf);
+  const commun = impot(moi - aMoi.v + cj - aCj.v, true, enf);
+  const joint = marie && !(anneeMariage && t.separate);
+  const ir = attached ? { ...seul, net: 0 } : joint ? commun : seul;
+  const totalCap = div + pv + int, ps = totalCap * B.ps, pfu = totalCap * B.pfuIR;
+  const rni = joint ? moi - aMoi.v + cj - aCj.v : moi - aMoi.v, e2 = joint || !marie ? enf : 0;
+  const capBareme = Math.max(0, impot(rni + div * .6 + pv + int, joint, e2).net - ir.net);
+  const foyer = joint ? moi + cj : moi, taux = attached || !foyer ? 0 : ir.net / foyer;
+  return { y, sal, moi, cj, abatt: aMoi, abattCj: aCj, attached, marie, anneeMariage, joint, ir, seul, seulCj, commun, rni, taux, maPart: moi * taux,
+    cap: { total: totalCap, ps, pfu, bareme: capBareme, mieux: capBareme < pfu ? 'bareme' : 'pfu' }, total: ir.net + (attached ? 0 : ps + Math.min(pfu, capBareme)) };
+}
+
+/* Emprunts */
+function echeancier(l) {
+  const K = num(l.amount), n = Math.round(num(l.months)), i = num(l.rate) / 1200, d = Math.min(Math.max(0, Math.round(num(l.defer))), Math.max(0, n - 1));
+  const ass = K * num(l.ins) / 1200, start = ymOf(l.start), rows = [];
+  if (!K || !n || !start) return { rows, mens: 0, ass: 0, cout: 0, fin: '' };
+  let crd = K;
+  for (let k = 0; k < d; k++) { const it = crd * i; if (l.deferType === 'total') { crd += it; rows.push({ ym: ymAdd(start, k), int: it, cap: -it, pay: ass, crd }); } else rows.push({ ym: ymAdd(start, k), int: it, cap: 0, pay: it + ass, crd }); }
+  const N = n - d, m = i ? crd * i / (1 - Math.pow(1 + i, -N)) : crd / N;
+  for (let k = 0; k < N; k++) { const it = crd * i, c = k === N - 1 ? crd : m - it; crd = Math.max(0, crd - c); rows.push({ ym: ymAdd(start, d + k), int: it, cap: c, pay: it + c + ass, crd }); }
+  return { rows, mens: m + ass, ass, cout: rows.reduce((t, r) => t + r.pay, 0) - K, fin: rows[rows.length - 1].ym };
+}
+/* Situation d'un emprunt à la fin du mois ym : 0 avant le début */
+function etatPret(l, ym, e = echeancier(l)) {
+  if (!e.rows.length) return { crd: 0, pay: 0, etat: 'incomplet' };
+  const k = ymDiff(e.rows[0].ym, ym);
+  if (k < 0) return { crd: 0, pay: 0, etat: 'à venir' };
+  if (k >= e.rows.length) return { crd: 0, pay: 0, etat: 'terminé' };
+  return { crd: e.rows[k].crd, pay: e.rows[k].pay, etat: 'en cours' };
+}
+
+/* Budget */
+const FREQ = { mois: 1, trimestre: 1 / 3, semestre: 1 / 6, an: 1 / 12 };
+const posteActif = (p, ym) => (!p.start || ymOf(p.start) <= ym) && (!p.end || ymOf(p.end) >= ym);
+const posteMois = p => num(p.amount) * (FREQ[p.freq] || 1) * (p.share === '' || p.share == null ? 1 : num(p.share) / 100);
+const budgetMois = (s, ym) => s.budget.mode === 'global' ? num(s.budget.global) : s.budget.items.filter(p => posteActif(p, ym)).reduce((t, p) => t + posteMois(p), 0);
+
+/* Comptes et placements */
+const KIND = { courant: 'cash', commun: 'cash', livretA: 'livret', ldds: 'livret', jeune: 'livret', lep: 'livret', cel: 'livret', pel: 'livret', livret: 'livret', pea: 'invest', peapme: 'invest', cto: 'invest', av: 'invest', per: 'invest', pee: 'invest', crypto: 'invest', autre: 'autre' };
+const part = a => a.share === '' || a.share == null ? 1 : num(a.share) / 100;
+function cours(p, prices) {
+  const q = prices && prices.p && prices.p[p.isin];
+  if (q && !p.forceManual) return { v: q[0], t: q[1] * 1000, prev: q[2] || null, auto: true };
+  return { v: num(p.manual) || num(p.pru), t: p.manualDate ? Date.parse(p.manualDate + 'T12:00') : null, prev: null, auto: false, defaut: !num(p.manual) };
+}
+function valeurCompte(s, a, prices) {
+  let v = num(a.balance);
+  if (KIND[a.type] === 'invest') for (const p of s.positions) if (p.account === a.id) v += num(p.qty) * cours(p, prices).v;
+  return v;
+}
+function patrimoine(s, prices, ym) {
+  const o = { cash: 0, livret: 0, invest: 0, autre: 0, dettes: 0 };
+  for (const a of s.accounts) o[KIND[a.type] || 'autre'] += valeurCompte(s, a, prices) * part(a);
+  for (const l of s.loans) { const e = etatPret(l, ym); o.dettes += e.crd * part(l); if (num(l.asset) && ymOf(l.start) <= ym) o.autre += num(l.asset) * part(l); }
+  o.actifs = o.cash + o.livret + o.invest + o.autre; o.net = o.actifs - o.dettes; return o;
+}
+function isinValide(x) {
+  x = String(x || '').toUpperCase(); if (!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(x)) return false;
+  const d = [...x].map(c => parseInt(c, 36)).join(''); let t = 0;
+  for (let i = d.length - 1, dbl = false; i >= 0; i--, dbl = !dbl) { let n = +d[i]; if (dbl) { n *= 2; if (n > 9) n -= 9; } t += n; }
+  return t % 10 === 0;
+}
+
+/* Projection mensuelle. f : {pct, invest (part investie %), rend, infl, growth} */
+function projeter(s, prices, now, mois, f) {
+  const p0 = patrimoine(s, prices, now), livs = s.accounts.filter(a => KIND[a.type] === 'livret');
+  const cap = livs.length && livs.every(a => num(a.cap)) ? livs.reduce((t, a) => t + num(a.cap) * part(a), 0) : Infinity;
+  const tot = livs.reduce((t, a) => t + num(a.balance) * part(a), 0);
+  const tx = !livs.length ? 0 : tot > 0 ? livs.reduce((t, a) => t + num(a.balance) * part(a) * num(a.rate), 0) / tot : Math.max(...livs.map(a => num(a.rate)));
+  let cash = p0.cash, liv = p0.livret, inv = p0.invest, autre = p0.autre;
+  const prets = s.loans.map(l => ({ l, e: echeancier(l), q: part(l) })), opt = { growth: num(f.growth), now }, taux = {};
+  const ri = Math.pow(1 + num(f.rend) / 100, 1 / 12) - 1, pts = [{ ym: now, cash, liv, inv, autre, dettes: p0.dettes, net: p0.net }];
+  let epargne = 0, plein = null, decouvert = null, courtMois = 0;
+  for (let k = 1; k <= mois; k++) {
+    const ym = ymAdd(now, k), y = +ym.slice(0, 4);
+    taux[y] ??= impotAnnee(s, y, opt).taux;
+    const p = paie(s, ym, opt), net = p.net - p.imposable * taux[y];
+    const dep = budgetMois(s, ym) * Math.pow(1 + num(f.infl) / 100, k / 12);
+    let pay = 0, dettes = 0;
+    for (const { l, e, q } of prets) { const st = etatPret(l, ym, e); pay += st.pay * q; dettes += st.crd * q; if (e.rows.length && e.rows[0].ym === ym) { if (num(l.asset)) { autre += num(l.asset) * q; cash -= Math.max(0, num(l.asset) - num(l.amount)) * q; } else if (l.cashIn) cash += num(l.amount) * q; } }
+    const vise = Math.max(0, net * num(f.pct) / 100), reste = net - dep - pay;
+    if (vise > reste + .5) courtMois++;
+    /* On n'épargne jamais de l'argent qui n'existe pas. */
+    const ep = Math.min(vise, Math.max(0, reste + Math.max(0, cash)));
+    inv = inv * (1 + ri) + ep * num(f.invest) / 100;
+    let vl = ep * (1 - num(f.invest) / 100), surplus = 0;
+    if (liv + vl > cap) { surplus = Math.min(vl, Math.max(0, liv + vl - cap)); vl -= surplus; plein ??= ym; }
+    liv = liv * (1 + tx / 1200) + vl;
+    cash += reste - ep + surplus; epargne += ep;
+    if (cash < 0 && !decouvert) decouvert = ym;
+    pts.push({ ym, cash, liv, inv, autre, dettes, net: cash + liv + inv + autre - dettes, revenu: net, dep, pay, ep, reste });
+  }
+  return { pts, epargne, plein, decouvert, courtMois, txLivret: tx };
+}
+
+root.Calc = { B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, isinValide, projeter };
+if (typeof module !== 'undefined') module.exports = root.Calc;
+})(typeof window !== 'undefined' ? window : globalThis);
