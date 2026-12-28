@@ -13,7 +13,7 @@ const jour = d => d ? new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /* ---------- Données : uniquement dans ce navigateur ---------- */
-const vide = () => ({ v: 1, theme: 'auto', discret: false, ignore: [], projets: [], projOk: false, profil: {}, accounts: [], positions: [], loans: [], vehicles: [], budget: { mode: 'global', global: '', items: [] }, real: {}, income: { steps: [], bonuses: [], cadre: false, other: '', netKnown: '' }, housing: { on: false, mode: 'brut', amount: '', bail: '', charges: '', mrh: '', frais: '', patron: '50', plafond: '', value: '', rooms: '1', rent: '', share: '100', from: '', co: '', coBase: 'cout' }, tax: { status: 'seul', firstYear: '', marriage: '', separate: false, partner: '', children: '0', real: '', partnerReal: '', known: {}, capital: {} }, plan: { tout: true, reserve: 6, av: 20, immo: 20, rav: 2.6, rimmo: 3, pct: 20, invest: 50, rend: 5, infl: 2, growth: 0 }, history: [], backup: '' });
+const vide = () => ({ v: 1, theme: 'auto', discret: false, ignore: [], projets: [], projOk: false, ouverts: [], profil: {}, accounts: [], positions: [], loans: [], vehicles: [], budget: { mode: 'global', global: '', items: [] }, real: {}, income: { steps: [], bonuses: [], cadre: false, other: '', netKnown: '' }, housing: { on: false, mode: 'brut', amount: '', bail: '', charges: '', mrh: '', frais: '', patron: '50', plafond: '', value: '', rooms: '1', rent: '', share: '100', from: '', co: '', coBase: 'cout' }, tax: { status: 'seul', firstYear: '', marriage: '', separate: false, partner: '', children: '0', real: '', partnerReal: '', known: {}, capital: {} }, plan: { tout: true, reserve: 6, av: 20, immo: 20, rav: 2.6, rimmo: 3, pct: 20, invest: 50, rend: 5, infl: 2, growth: 0 }, history: [], backup: '' });
 const merge = d => { const v = vide(), o = { ...v, ...d }; for (const k of ['budget', 'income', 'housing', 'tax', 'plan']) o[k] = { ...v[k], ...(d[k] || {}) }; return o; };
 let S = vide(), stockage = true;
 try { const r = localStorage.getItem(KEY); if (r) S = merge(JSON.parse(r)); } catch { stockage = false; }
@@ -344,7 +344,7 @@ function courbe(el, series, labels, h = 250, xs = null) {
 
 /* ---------- Vues ---------- */
 const IC = { accueil: '<path d="M4 19V9m5 10V5m5 14v-7m5 7V8"/>', placements: '<path d="M3 17l6-6 4 4 8-9M15 6h6v6"/>', budget: '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 11h18"/>', previsions: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', impots: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>', projets: '<path d="M6 21V4M6 5h12l-3 4 3 4H6"/>' };
-const NOM = { accueil: 'Patrimoine', placements: 'Bourse', budget: 'Budget', previsions: 'Prévisions', impots: 'Impôts', projets: 'Projets' };
+const NOM = { accueil: 'Patrimoine', impots: 'Impôts', budget: 'Budget', placements: 'Bourse', previsions: 'Prévisions', projets: 'Projets' }; /* Ordre des onglets, et ordre dans lequel ils se débloquent. */
 const engr = `<button class="gear" data-a="reglages" aria-label="Réglages et sauvegarde"><svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg></button>`;
 const tete = t => `${reelles ? '<div class="ex"><span>Données fictives</span><button data-a="finEx">Quitter l’exemple</button></div>' : ''}<div class="top"><h1>${t}</h1><div class="tb"><button class="gear" data-a="oeil" aria-pressed="${!!S.discret}" aria-label="${S.discret ? 'Afficher les gros montants' : 'Masquer les gros montants'}"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>${S.discret ? '<path d="M4 4l16 16"/>' : ''}</svg></button>${engr}</div></div>`;
 const ini = s => esc(String(s).replace(/[^\p{L}\p{N} ]/gu, ' ').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase());
@@ -382,13 +382,14 @@ function manques() {
 }
 const maj = t => t[0].toUpperCase() + t.slice(1);
 const champsVides = a => manques().filter(m => m.a === a).flatMap(m => m.k);
+const rangManque = m => `<div class="row"><button class="t" data-a="todo:${esc(m.id)}"><strong>${esc(m.n)}</strong><span>${esc(m.t)}</span></button><button class="pill" data-a="ignorer:${esc(m.id)}" aria-label="Ignorer : ${esc(m.n)}, ${esc(m.t)}">Ignorer</button></div>`;
 /* Entoure ce qui manque dans l'onglet affiché. */
 function entoure() {
   const T = manques(), L = T.filter(m => m.v === view), M = $('#main'), voir = d => { for (; d; d = d.parentElement.closest('details.pli')) { d.classList.add('a-voir'); if (view === 'placements' && !plis.has(d.dataset.p)) d.open = true; } };
-  document.querySelectorAll('#nav [data-v]').forEach(b => { if (T.some(m => m.v === b.dataset.v)) b.insertAdjacentHTML('beforeend', '<i class="dot"></i><span class="sr">, à compléter</span>'); });
+  document.querySelectorAll('#nav [data-v]').forEach(b => { if (ouvert(b.dataset.v) && T.some(m => m.v === b.dataset.v)) b.insertAdjacentHTML('beforeend', '<i class="dot"></i><span class="sr">, à compléter</span>'); });
   for (const m of L) for (const x of M.querySelectorAll(`[data-a="${CSS.escape(m.a)}"]`)) { if (x.classList.contains('row')) $('.t', x).insertAdjacentHTML('beforeend', `<span class="todo" data-a="todo:${esc(m.id)}">+ ${m.k.length > 2 ? m.k.length + ' informations' : esc(m.t)}</span>`); else x.classList.add('todo-b'); voir(x.closest('details.pli')); }
   M.querySelectorAll('.puces .todo').forEach(x => voir(x.closest('details.pli')));
-  if (L.length) $('.carte', M)?.insertAdjacentHTML('afterend', `<div class="manque">${pli('todo-' + view, L.length > 1 ? L.length + ' informations à compléter' : '1 information à compléter', '', '', L.map(m => `<div class="row"><button class="t" data-a="todo:${esc(m.id)}"><strong>${esc(m.n)}</strong><span>${esc(m.t)}</span></button><button class="pill" data-a="ignorer:${esc(m.id)}" aria-label="Ignorer : ${esc(m.n)}, ${esc(m.t)}">Ignorer</button></div>`).join(''), PI.info, 'var(--todo)')}</div>`);
+  if (L.length && ouvert(view)) $('.carte', M)?.insertAdjacentHTML('afterend', `<div class="manque">${pli('todo-' + view, L.length > 1 ? L.length + ' informations à compléter' : '1 information à compléter', '', '', L.map(rangManque).join(''), PI.info, 'var(--todo)')}</div>`);
 }
 const puces = id => { const l = manques().filter(m => m.v === view && (m.a === 'compte:' + id || m.a === 'detail:' + id)); return l.length ? `<div class="puces">${l.map(m => `<button class="todo" data-a="todo:${esc(m.id)}">+ ${esc(m.t)}</button>`).join('')}</div>` : ''; };
 const POCHES = [['cash', 'Comptes courants', 'var(--s1)'], ['livret', 'Livrets', 'var(--s2)'], ['invest', 'Placements', 'var(--s3)'], ['vehicule', 'Véhicules', 'var(--s4)'], ['autre', 'Autres biens', 'var(--s5)']];
@@ -484,6 +485,7 @@ const V = {
 const brutH = x => x.b ?? x.n + Math.round(Calc.patrimoine(S, null, x.d.slice(0, 7)).dettes);
 const legNB = (egal, plan) => `<div class="legend"><span><i class="key" style="background:var(--s1)"></i>Net</span><span><i class="key" style="background:var(--s2)"></i>Brut</span>${plan ? '<span>Trait plein : test. Pointillés : mon plan.</span>' : ''}</div>${egal ? '<p class="sm mut" style="margin-top:6px">Sans emprunt, le net et le brut sont identiques : les deux courbes se superposent.</p>' : ''}`;
 function dessine() {
+  if (!ouvert(view)) return;
   if (view === 'accueil' && S.history.length > 1) courbe($('#ch'), [{ n: 'Brut', c: 'var(--s2)', pts: S.history.map(brutH) }, { n: 'Net', c: 'var(--s1)', pts: S.history.map(h => h.n) }], S.history.map(h => ({ s: jour(h.d), l: jour(h.d) })), 250, S.history.map(h => Date.parse(h.d)));
   if (view === 'projets') courbesProjets();
   if (view !== 'previsions') return;
@@ -505,9 +507,9 @@ function dessine() {
   $('#pt').innerHTML = pli('v-detail', `Détail ${horizon <= 12 ? 'par mois' : 'par année'}`, '', '', `<div class="scroll"><table><tr><th>Fin de</th><th>Comptes</th><th>Livrets</th>${f.tout ? '<th>Bourse</th><th>Assurance vie</th><th>Immobilier</th>' : '<th>Placements</th>'}<th>Biens</th><th>Brut</th><th>Emprunts</th><th>Net</th></tr>${rows.map(p => `<tr><td>${moisTxt(p.ym, { month: 'short', year: 'numeric' })}</td><td>${eur(p.cash)}</td><td>${eur(p.liv)}</td>${f.tout ? `<td>${eur(p.bourse)}</td><td>${eur(p.av)}</td><td>${eur(p.immo)}</td>` : `<td>${eur(p.inv)}</td>`}<td>${eur(p.autre)}</td><td>${eur(p.brut)}</td><td>${eur(-p.dettes)}</td><td>${eur(p.net)}</td></tr>`).join('')}</table></div>`, PI.liste) + pli('v-calc', 'Comment c’est calculé', 'Un rendement n’est jamais garanti', '', `<p class="sm mut">Projection en euros courants, sans l'impôt sur les gains. Le taux actuel des livrets (${r.txLivret.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %) est supposé constant.${r.interetsNets ? ` Les espèces rémunérées ajoutent ${eur(r.interetsNets)} d’intérêts après impôt, à taux et solde de départ constants.` : ''} Un rendement en bourse ou dans l’immobilier n'est jamais garanti.${f.tout ? ' Les charges de la réserve comprennent tes dépenses prévues, tes emprunts et le coût du logement retenu sur ton salaire. Dès le premier mois, l’argent au-delà de la réserve est supposé placé. « Immobilier » désigne ici une épargne investie sans crédit, par exemple en parts de SCPI ; un achat à crédit se saisit dans Budget > Emprunts.' : ''}${S.vehicles.length ? ' Tes véhicules suivent leur scénario central.' : ''}</p>`, PI.info);
 }
 function render(haut) {
-  theme(); document.title = 'Mes comptes';
-  $('#nav').innerHTML = '<b>Mes comptes</b>' + Object.keys(NOM).map(k => `<button data-v="${k}" ${k === view ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>${NOM[k]}${k === 'projets' && !debloque() ? '<i class="cad" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></i><span class="sr">, verrouillé</span>' : ''}</button>`).join('');
-  $('#main').dataset.view = document.body.dataset.view = view; $('#main').innerHTML = V[view](); entoure(); dessine(); if (haut) scrollTo(0, 0);
+  theme(); document.title = 'Mes comptes'; debloque();
+  $('#nav').innerHTML = '<b>Mes comptes</b>' + Object.keys(NOM).map(k => `<button data-v="${k}" ${k === view ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>${NOM[k]}${!ouvert(k) ? '<i class="cad" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></i><span class="sr">, verrouillé</span>' : ''}</button>`).join('');
+  $('#main').dataset.view = document.body.dataset.view = view; $('#main').innerHTML = ouvert(view) ? V[view]() : vVerrou(); entoure(); dessine(); if (haut) scrollTo(0, 0);
   document.querySelectorAll('.seg').forEach(g => { const b = g.querySelector('[aria-pressed=true]'); if (b) g.scrollLeft = b.offsetLeft - g.offsetLeft - (g.clientWidth - b.offsetWidth) / 2; });
 }
 
@@ -567,16 +569,23 @@ const AVIS = {
   loc: ['Logement à louer', 'Le crédit te permet d’investir plus que ton épargne, en échange de temps et de risques de loyers impayés.'],
   rp: ['Résidence principale', 'Intéressante si tu restes assez longtemps pour amortir les frais d’achat.']
 };
-const resteACompleter = () => { const vus = new Set(); return manques().filter(m => !vus.has(m.id) && vus.add(m.id)); };
-/* Une fois débloqué, l'onglet le reste. */
-function debloque() { if (reelles) return true; if (!S.projOk && S.accounts.length && !resteACompleter().length) { S.projOk = true; save(); setTimeout(() => toast('Onglet Projets débloqué')); } return !!S.projOk; }
+/* Cadenas : un onglet s'ouvre quand le précédent est complet, puis le reste. Les données déjà saisies ne sont jamais touchées. */
+const ORDRE = Object.keys(NOM);
+const complet = v => !manques().some(m => m.v === v) && (v !== 'accueil' || S.accounts.length > 0) && (v !== 'placements' || !S.positions.length || !!prices);
+const ouvert = v => !!reelles || v === ORDRE[0] || S.projOk || S.ouverts.includes(v);
+function debloque() {
+  if (reelles || S.projOk) return; const neufs = [];
+  for (let i = 1; i < ORDRE.length; i++) { const v = ORDRE[i]; if (ouvert(v)) continue; if (!complet(ORDRE[i - 1]) || v === 'projets' && ORDRE.some(x => x !== v && !complet(x))) break; S.ouverts = [...S.ouverts, v]; neufs.push(NOM[v]); }
+  if (neufs.length) { save(); setTimeout(() => toast(neufs.length > 1 ? `Onglets débloqués : ${neufs.join(', ')}` : `Onglet ${neufs[0]} débloqué`)); }
+}
+function vVerrou() {
+  const e = ORDRE.find(v => !complet(v)) || ORDRE[0], n = ORDRE.indexOf(e), l = manques().filter(m => m.v === e);
+  return tete(NOM[view]) + `<div class="carte"><p class="mut">Onglet verrouillé</p><div class="hero" style="font-size:32px">Termine d’abord ${NOM[e]}</div><div class="pas" aria-hidden="true">${ORDRE.map((v, i) => `<i class="${i < n ? 'on' : i === n ? 'ici' : ''}"></i>`).join('')}</div><p class="mut">Étape ${n + 1} sur ${ORDRE.length}. Les onglets se débloquent dans l’ordre, de gauche à droite. Tes données déjà saisies sont conservées.</p><div class="acts"><button class="pill main" data-v="${e}">Ouvrir ${NOM[e]}</button></div></div>
+  <div class="plis">${l.length ? pli('verrou', 'Ce qu’il reste à remplir', `${l.length} information${l.length > 1 ? 's' : ''} dans ${NOM[e]}`, '', l.map(rangManque).join(''), PI.info, 'var(--todo)', true) : e === ORDRE[0] ? '<div class="acts"><button class="pill main" data-a="compte+">Ajouter un compte</button></div>' : e === 'placements' ? '<p class="mut">Les cours de bourse n’ont pas pu être chargés. Vérifie ta connexion, puis rouvre l’application.</p>' : ''}</div>`;
+}
 let pjBase = null;
 const loyerActuel = () => { if (S.housing.on && S.income.steps.length) { const h = S.housing, m = h.from && ymOf(h.from) > now() ? ymOf(h.from) : now(), c = calcLogement(m); return Math.max(0, c.cout - Calc.participation({ ...S, housing: { ...h, from: '' } }, m, {}, c)); } return S.budget.items.filter(i => estLoyer(i) && Calc.posteActif(i, now())).reduce((t, i) => t + Calc.posteMois(i), 0); };
 function vProjets() {
-  if (!debloque()) {
-    const l = resteACompleter(), par = {}; for (const m of l) (par[m.v] ??= []).push(m);
-    return tete('Projets') + `<div class="carte"><p class="mut">Onglet verrouillé</p><div class="hero" style="font-size:34px">${l.length ? `Encore ${l.length} information${l.length > 1 ? 's' : ''}` : 'Ajoute un compte'}</div><p class="mut">Tes futurs achats sont calculés à partir de tes comptes, de ton salaire et de tes dépenses. Complète ou ignore ce qui manque pour débloquer cet onglet.</p></div><div class="plis">${Object.entries(par).map(([v, m]) => pli('j-' + v, NOM[v], `${m.length} à compléter`, '', m.map(x => `<div class="row"><button class="t" data-a="todo:${esc(x.id)}"><strong>${esc(x.n)}</strong><span>${esc(x.t)}</span></button><button class="pill" data-a="ignorer:${esc(x.id)}" aria-label="Ignorer : ${esc(x.n)}, ${esc(x.t)}">Ignorer</button></div>`).join(''), IC[v], 'var(--todo)', true)).join('')}${l.length ? '' : '<div class="acts"><button class="pill main" data-a="compte+">Ajouter un compte</button></div>'}</div>`;
-  }
   const b = pjBase = Calc.baseProjets(S, prices, now()), cap = Calc.capacite(b, 25, !S.projets.some(p => p.type === 'rs' || p.type === 'loc')), L = S.projets.map(p => ({ p, r: Calc.projet(p, b) })), quand = e => e ? (e.k === 1 ? 'Maintenant' : maj(moisTxt(e.ym, { month: 'short', year: 'numeric' }))) : '';
   L.sort((x, y) => (x.r.judicieux?.k ?? 999) - (y.r.judicieux?.k ?? 999)); const un = L.find(x => x.r.judicieux);
   const T = (n, v, c = '') => `<tr class="${c}"><td>${n}</td><td>${v}</td></tr>`;

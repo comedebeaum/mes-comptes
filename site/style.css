@@ -93,3 +93,4 @@ details.sous{margin:0;border-bottom:1px solid var(--line)}.sous>summary{gap:10px
 .etapes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 12px}.etapes div{border-radius:14px;padding:12px 14px;background:var(--panel)}.etapes .on{background:color-mix(in srgb,var(--ac) 16%,var(--bg))}.etapes b{display:block}.etapes span{font-size:13.5px;color:var(--mut)}.co .note{margin:0 0 12px}
 @media(max-width:430px){nav button{font-size:10.5px;letter-spacing:-.01em}}@media(min-width:900px){.cad{position:static;margin-left:auto}}
 [data-view=projets] .plis .tv{font-size:15.5px}[data-view=projets] main td{white-space:normal}
+.pas{display:flex;gap:5px;margin:12px 0}.pas i{flex:1;height:7px;border-radius:4px;background:color-mix(in srgb,var(--ink) 14%,transparent)}.pas .on{background:var(--ac)}.pas .ici{background:var(--todo)}
