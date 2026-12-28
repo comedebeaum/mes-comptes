@@ -95,6 +95,15 @@ function salaireAnnuel(s, y, opt) {
   for (let m = 1; m <= 12; m++) { const p = paie(s, y + '-' + String(m).padStart(2, '0'), opt); o.net += p.net; o.imposable += p.imposable; o.brut += p.G + p.prime; o.prime += p.prime; if (p.G) o.mois++; }
   return o;
 }
+/* Repère informatif : impôt sans avantage logement, seul, avec une part et l'abattement de 10 %. */
+function impotMax(s, y) {
+  const r = impotAnnee(s, y), ov = num((s.tax.known || {})[y]);
+  const seul = { ...s, tax: { ...s.tax, status: 'seul', firstYear: '', marriage: '', separate: false, partner: '', children: '0', real: '', partnerReal: '' } };
+  const plus = salaireAnnuel(s, y, { avec: false }).imposable - r.sal.imposable; /* salaire imposable en plus sans le logement */
+  const max = impotAnnee({ ...seul, housing: { ...s.housing, on: false }, tax: { ...seul.tax, known: ov ? { [y]: ov + plus } : {} } }, y);
+  const actuel = r.joint ? r.total - r.ir.net + r.maPart : r.total, une = impotAnnee(seul, y).total;
+  return { r, max, total: max.total, actuel, foyer: une - actuel, logement: max.total - une, ecart: max.total - actuel };
+}
 function impotAnnee(s, y, opt = {}) {
   const t = s.tax, sal = salaireAnnuel(s, y, opt), ov = num((t.known || {})[y]);
   const moi = opt.avec !== false && ov ? ov : sal.imposable;
@@ -358,6 +367,6 @@ function conseils(pr) {
   const h = { court: 0, moyen: 1, long: 2, tres: 3 }[pr.horizon] ?? 1, q = { faible: 0, moyen: 1, fort: 2 }[pr.risque] ?? 1, t = { peu: 0, moyen: 1, fort: 2 }[pr.temps] ?? 1, m = { court: 0, moyen: 1, long: 2 }[pr.mobil] ?? 1, but = k => pr.but === k;
   return [['livret', [5, 2, 0, -1][h] + [2, 0, -1][q]], ['av', [2, 4, 2, 1][h] + [2, 1, 0][q]], ['etf', [-3, 1, 4, 5][h] + [-2, 1, 2][q] + (but('grandir') ? 1 : 0)], ['scpi', [-3, 0, 2, 3][h] + (but('revenus') ? 2 : 0) + [1, 0, 0][t]], ['loc', [-4, -1, 3, 4][h] + [-3, 0, 2][t] + (but('revenus') ? 2 : 0)], ['rp', [-4, 0, 3][m] + (but('loger') ? 4 : 0)]].map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n);
 }
-root.Calc = { PJ, IMMO, ROUES, mensualite, restantDu, valeurRoues, impotPV, baseProjets, devis, compare, financier, projet, capacite, conseils, logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
+root.Calc = { PJ, IMMO, ROUES, mensualite, restantDu, valeurRoues, impotPV, baseProjets, devis, compare, financier, projet, capacite, conseils, logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotMax, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
 if (typeof module !== 'undefined') module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
