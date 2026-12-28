@@ -1,0 +1,28 @@
+# GitHub lance rarement les tâches planifiées à l'heure. Ce relais attend 12 min, demande les cours, puis se relance.
+# Pour l'arrêter : onglet Actions > Relance des cours > Disable workflow.
+name: Relance des cours
+on:
+  workflow_dispatch:
+  # Secours : fait repartir le relais s'il s'est arrêté.
+  schedule:
+    - cron: '11,41 * * * *'
+permissions: { actions: write }
+# Un seul relais à la fois : une relance de secours en trop remplace celle qui attend.
+concurrency: { group: relance, cancel-in-progress: false }
+jobs:
+  relais:
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    env:
+      JETON: '${{ github.token }}'
+      API: '${{ github.api_url }}/repos/${{ github.repository }}/actions/workflows'
+    steps:
+      - name: Attendre
+        id: attente
+        run: sleep 720
+      - name: Demander les cours
+        run: 'curl -sSf --retry 3 -X POST -H "Authorization: Bearer $JETON" "$API/cours.yml/dispatches" -d "{\"ref\":\"main\"}"'
+      # Jamais sans l'attente, ni après un arrêt manuel : le relais ne peut pas s'emballer.
+      - name: Se relancer
+        if: ${{ !cancelled() && steps.attente.outcome == 'success' }}
+        run: 'curl -sSf --retry 3 -X POST -H "Authorization: Bearer $JETON" "$API/relance.yml/dispatches" -d "{\"ref\":\"main\"}"'
