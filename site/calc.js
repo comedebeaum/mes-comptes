@@ -343,6 +343,14 @@ function financier(p, b) {
   const A = simule(R, fr, tx), B = simule(b.rend, 0, .186), z = A.length - 1;
   return { taux: R, pts: A.map((x, i) => ({ t: x.t, achat: x.v, bourse: B[i].v })), ecart: A[z].v - B[z].v, final: A[z].v, verse: A[z].w, gain: A[z].v - A[z].w, bas: simule(R - 3, fr, tx)[z].v };
 }
+/* Rente d'un logement loué, par mois et aux montants du moment de l'achat : pendant puis après le crédit.
+   seul : apport à partir duquel le loyer paie tout dès le premier mois, et première date où cette épargne existe. */
+function rente(p, b, k, fort = true) {
+  const d = devis(p, b, k, fort), recu = d.loyer * (1 - PJ.vacance), impot = impotLoyer(p, recu, b.N[k].tmi), apres = recu - d.charges - impot, mens = d.credit > 0 ? d.mens : 0;
+  const un = d.credit > 0 ? d.mens / d.credit : mensualite(1, d.taux, d.n) + PJ.ass / 1200, seul = j => { const e = devis(p, b, j, fort), l = e.loyer * (1 - PJ.vacance), n = l - e.charges - impotLoyer(p, l, b.N[j].tmi); return n > 0 ? Math.max(e.apport, e.prix + e.frais - n / un) : null; };
+  let quand = null; for (let j = 1; j <= b.mois && !quand; j++) { const a = seul(j), x = b.N[j]; if (a !== null && x.dispo - b.reserve * x.charges >= a) quand = { k: j, ym: x.ym }; }
+  return { recu, impot, charges: d.charges, mens, apres, pendant: apres - mens, seul: seul(k), quand, ans: d.n / 12 };
+}
 /* Première date où l'achat est possible, puis première date où il est judicieux. */
 function projet(p, b) {
   const immo = IMMO.includes(p.type), fin = p.type === 'fin', n = Math.max(12, Math.round(num(p.garde) * 12));
@@ -367,6 +375,6 @@ function conseils(pr) {
   const h = { court: 0, moyen: 1, long: 2, tres: 3 }[pr.horizon] ?? 1, q = { faible: 0, moyen: 1, fort: 2 }[pr.risque] ?? 1, t = { peu: 0, moyen: 1, fort: 2 }[pr.temps] ?? 1, m = { court: 0, moyen: 1, long: 2 }[pr.mobil] ?? 1, but = k => pr.but === k;
   return [['livret', [5, 2, 0, -1][h] + [2, 0, -1][q]], ['av', [2, 4, 2, 1][h] + [2, 1, 0][q]], ['etf', [-3, 1, 4, 5][h] + [-2, 1, 2][q] + (but('grandir') ? 1 : 0)], ['scpi', [-3, 0, 2, 3][h] + (but('revenus') ? 2 : 0) + [1, 0, 0][t]], ['loc', [-4, -1, 3, 4][h] + [-3, 0, 2][t] + (but('revenus') ? 2 : 0)], ['rp', [-4, 0, 3][m] + (but('loger') ? 4 : 0)]].map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n);
 }
-root.Calc = { PJ, IMMO, ROUES, mensualite, restantDu, valeurRoues, impotPV, baseProjets, devis, compare, financier, projet, capacite, conseils, logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotMax, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
+root.Calc = { PJ, IMMO, ROUES, mensualite, restantDu, valeurRoues, impotPV, baseProjets, devis, compare, financier, projet, capacite, rente, conseils, logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotMax, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
 if (typeof module !== 'undefined') module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
