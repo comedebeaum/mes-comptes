@@ -58,3 +58,4 @@ dialog form,dialog .in{padding:22px 20px calc(24px + env(safe-area-inset-bottom)
 .gd{padding:13px 0;border-bottom:1px solid var(--line)}.gd strong{font-weight:600}.gd>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) 84px;gap:8px;margin-top:8px}.gd label{font-size:15px;display:flex;align-items:center;gap:5px;color:var(--mut)}#dlg .gd input,#dlg .gd select{margin:0;min-width:0;width:100%}
 .ca{display:grid;grid-template-columns:64px minmax(0,1fr) 112px;gap:10px;align-items:center;padding:7px 0}.ca.ch{padding:16px 0 0}.ca strong small{display:block;font-weight:400;font-size:13px}.ca small.up{color:var(--up)}.ca small.down{color:var(--down)}#dlg .ca input,#dlg .ca select{margin:0;min-width:0}
 .box .seg [aria-pressed=true],.box .pill:not(.main),.note .pill:not(.main){background:var(--bg)}
+.tb{display:flex;gap:8px;flex:none}.acts[hidden]{display:none}.gear[aria-pressed=true]{background:var(--ink);color:var(--bg)}
