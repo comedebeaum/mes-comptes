@@ -236,9 +236,11 @@ function fReel() {
   const cur = deja || Object.fromEntries(FIXES.filter(c => prevu[c]).map(c => [c, String(Calc.R2(prevu[c]))]));
   form('Dépenses réelles', cat ? CATS.map(c => ({ k: c, l: c, t: 'num', h: prevu[c] ? `Prévu : ${eur(prevu[c], 2)}` : '' })) : [{ k: 'total', l: 'Total dépensé en euros', t: 'num' }], cur, v => { const o = {}; for (const k in v) if (v[k] !== '') o[k] = v[k]; if (Object.keys(o).length) S.real[month] = o; else delete S.real[month]; }, null, `<p class="mut">${esc(moisTxt(month))}. Hors mensualités d'emprunt${cat ? '' : ' et hors épargne'}.${cat && !deja && Object.keys(cur).length ? ' Les dépenses fixes sont déjà remplies avec les montants prévus : corrige celles qui ont changé.' : ''}</p>`);
 }
+/* « 30.000 » ou « 30,000 » saisi pour un salaire annuel : trente mille. */
+const milliers = t => { const z = String(t).trim(); return /^\d{1,3}[.,]\d{3}$/.test(z) ? z.replace(/[.,]/, '') : t; };
 function fSalaire(e) {
   const neuf = !e;
-  form(neuf ? 'Ajouter un salaire' : 'Modifier le salaire', [{ k: 'gross', l: 'Brut annuel hors primes, en euros', t: 'num', r: 1 }, { k: 'from', l: 'Applicable à partir du', t: 'date', r: 1, h: "Ajoute une ligne à chaque augmentation, passée ou future. Pour ton premier salaire, indique ta date d'embauche." }], e || { from: today().slice(0, 4) + '-01-01' }, v => { if (neuf) S.income.steps.push({ ...v, id: uid() }); else Object.assign(e, v); }, neuf ? null : () => { S.income.steps = S.income.steps.filter(x => x !== e); });
+  form(neuf ? 'Ajouter un salaire' : 'Modifier le salaire', [{ k: 'gross', l: 'Brut annuel hors primes, en euros', t: 'num', r: 1, h: 'Pour une année complète. Exemple : 30000.' }, { k: 'from', l: 'Applicable à partir du', t: 'date', r: 1, h: "Ajoute une ligne à chaque augmentation, passée ou future. Pour ton premier salaire, indique ta date d'embauche." }], e || { from: today().slice(0, 4) + '-01-01' }, v => { v.gross = milliers(v.gross); if (num(v.gross) < 1000) return 'Saisis le brut annuel en entier : 30000, et non 30.'; if (neuf) S.income.steps.push({ ...v, id: uid() }); else Object.assign(e, v); }, neuf ? null : () => { S.income.steps = S.income.steps.filter(x => x !== e); });
 }
 function fPrime(b) {
   const neuf = !b;
@@ -253,7 +255,7 @@ function carriere() {
   ajoute(deb, fin);
   const MO = [...Array(12).keys()].map(i => [String(i + 1).padStart(2, '0'), new Date(2026, i, 1).toLocaleDateString('fr-FR', { month: 'short' })]);
   const lire = () => R.forEach((r, i) => { const f = dlg.querySelector(`[data-r="${i}"]`); r.gross = $('input', f).value.trim(); r.m = $('select', f).value; });
-  const evol = () => { let av = 0; R.forEach((r, i) => { const v = num(nb(r.gross)), e = dlg.querySelector(`[data-r="${i}"] small`), x = $('input', dlg.querySelector(`[data-r="${i}"]`)); x.placeholder = av ? Math.round(av).toLocaleString('fr-FR') : 'Brut annuel'; e.textContent = v && av ? (v >= av ? '+' : '') + pct(v / av - 1) : ''; e.className = v && av ? cls(v - av) : ''; if (v) av = v; }); };
+  const evol = () => { let av = 0; R.forEach((r, i) => { const v = num(nb(milliers(r.gross))), e = dlg.querySelector(`[data-r="${i}"] small`), x = $('input', dlg.querySelector(`[data-r="${i}"]`)); x.placeholder = av ? Math.round(av).toLocaleString('fr-FR') : 'Brut annuel'; e.textContent = v && av ? (v >= av ? '+' : '') + pct(v / av - 1) : ''; e.className = v && av ? cls(v - av) : ''; if (v) av = v; }); };
   const montre = () => {
     ouvre(`<form novalidate><div class="top"><h2>Mon évolution de salaire</h2>${ferme}</div><p class="mut">Pour chaque année, saisis ton salaire brut annuel hors primes et le mois où il commence. Laisse vide si le salaire ne change pas.</p>
     <div class="ca ch sm mut"><span>Année</span><span>Brut par an</span><span>À partir de</span></div>${R.map((r, i) => `<div class="ca" data-r="${i}"><strong>${r.y}<small></small></strong><input inputmode="decimal" value="${esc(String(r.gross).replace('.', ','))}" aria-label="Salaire brut annuel en ${r.y}"><select aria-label="Mois de début en ${r.y}">${MO.map(([k, l]) => `<option value="${k}" ${k === r.m ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`).join('')}
@@ -262,9 +264,9 @@ function carriere() {
     $('#c-p').onclick = () => { lire(); ajoute(fin + 1, fin += 5); const y = dlg.scrollTop; montre(); dlg.scrollTop = y; };
     f.onsubmit = e => {
       e.preventDefault(); lire(); const er = t => { $('.err', dlg).textContent = t; };
-      for (const r of R) { const g = nb(r.gross); if (g === null) return er(`Le salaire de ${r.y} n'est pas un nombre.`); if (num(g) && num(g) < 1000) return er(`Le salaire de ${r.y} semble trop bas. Saisis le montant complet, par exemple 30 000 et non 30.`); }
-      if (!R.some(r => num(nb(r.gross)))) return er('Saisis au moins un salaire.');
-      S.income.steps = R.filter(r => num(nb(r.gross))).map(r => ({ ...(r.e || { id: uid() }), gross: nb(r.gross), from: r.e && r.e.from.slice(5, 7) === r.m ? r.e.from : `${r.y}-${r.m}-01` }));
+      for (const r of R) { const g = nb(milliers(r.gross)); if (g === null) return er(`Le salaire de ${r.y} n'est pas un nombre.`); if (num(g) && num(g) < 1000) return er(`Le salaire de ${r.y} semble trop bas. Saisis le montant complet, par exemple 30 000 et non 30.`); }
+      if (!R.some(r => num(nb(milliers(r.gross))))) return er('Saisis au moins un salaire.');
+      S.income.steps = R.filter(r => num(nb(milliers(r.gross)))).map(r => ({ ...(r.e || { id: uid() }), gross: nb(milliers(r.gross)), from: r.e && r.e.from.slice(5, 7) === r.m ? r.e.from : `${r.y}-${r.m}-01` }));
       dlg.close(); save(); render(); toast('Évolution enregistrée');
     };
   };
@@ -394,11 +396,28 @@ function entoure() {
 }
 const puces = id => { const l = manques().filter(m => m.v === view && (m.a === 'compte:' + id || m.a === 'detail:' + id)); return l.length ? `<div class="puces">${l.map(m => `<button class="todo" data-a="todo:${esc(m.id)}">+ ${esc(m.t)}</button>`).join('')}</div>` : ''; };
 const POCHES = [['cash', 'Comptes courants', 'var(--s1)'], ['livret', 'Livrets', 'var(--s2)'], ['invest', 'Placements', 'var(--s3)'], ['vehicule', 'Véhicules', 'var(--s4)'], ['autre', 'Autres biens', 'var(--s5)']];
+/* Impôt nul : dit pourquoi, avec le bouton qui permet de corriger si une saisie est en cause. */
+function pourquoiZero(r, y) {
+  if (r.total > 0 || reelles) return '';
+  const st = S.income.steps.slice().sort((a, b) => a.from < b.from ? -1 : 1), bouton = (a, t) => `<button class="pill main" data-a="${a}">${t}</button>`, n = r.sal.mois, connu = num(S.tax.known[y]);
+  const utile = st.filter(e => e.from && e.from.slice(0, 4) <= String(y)), e = utile[utile.length - 1], g = e ? num(e.gross) : 0, mod = e ? bouton('salaire:' + e.id, 'Corriger mon salaire') : '';
+  const suiv = Calc.impotAnnee(S, y + 1).total, voir = suiv > 0 ? `<button class="pill" data-a="an:${y + 1}">Voir ${y + 1} : ${eur(suiv)}</button>` : '';
+  let t, b = '';
+  if (!st.length) { t = 'Ton salaire n’est pas encore saisi.'; b = bouton('salaire+', 'Ajouter mon salaire'); }
+  else if (r.attached) { t = `Tu as indiqué que ta première année déclarée seul est ${esc(S.tax.firstYear)}. Pour ${y}, l’application te compte donc avec tes parents : l’impôt figure sur leur déclaration. Si tu déclares seul tes revenus ${y} en ${y + 1}, saisis ${y}.`; b = bouton('situation', 'Corriger l’année'); }
+  else if (connu) { t = `Tu as saisi ${eur(connu)} comme salaire net imposable exact pour ${y}. Ce montant remplace le calcul et ne donne pas d’impôt.`; b = bouton('revenus', 'Corriger ce montant'); }
+  else if (!n) t = `Ton premier salaire commence le ${jour(st[0].from)} : rien n’est gagné en ${y}.`, b = bouton('salaire:' + st[0].id, 'Corriger la date');
+  else if (g < 1000) { t = `Ton salaire est enregistré à ${eur(g)} brut par an. Il manque sans doute les milliers : saisis par exemple 30000, et non 30.`; b = mod; }
+  else if (g < 10000) { t = `Ton salaire est enregistré à ${eur(g)} brut par an. Si c’est un montant par mois, saisis plutôt ${eur(g * 12)}.`; b = mod; }
+  else if (n < 12) { t = `Ce 0 € est normal si tu as commencé à travailler en ${y}. Ton salaire compte ${n} mois, à partir du ${jour(utile[0].from)}. Ton revenu imposable de l’année est donc de ${eur(r.moi)}, trop bas pour être imposé. Si tu travaillais déjà avant, corrige la date.`; b = bouton('salaire:' + utile[0].id, 'Corriger la date'); }
+  else t = `Avec ${eur(r.moi)} de revenu imposable, tu n’atteins pas le seuil à partir duquel l’impôt est dû.`;
+  return `<div class="note" id="zero"><strong>Pourquoi 0 € ?</strong> ${t}<div class="acts">${b}${voir}</div></div>`;
+}
 /* Budget d'un mois : ce qui rentre, ce qui sort, ce qui reste. */
 const moisBudget = m => { const p = Calc.paie(S, m), net = p.net - p.imposable * Calc.impotAnnee(S, +m.slice(0, 4)).taux, dep = Calc.budgetMois(S, m), recu = Calc.participation(S, m), pay = S.loans.reduce((t, l) => t + Calc.etatPret(l, m).pay * Calc.part(l), 0); return { net, dep, recu, pay, reste: net + recu - dep - pay }; };
 /* Résumé global : une ligne par catégorie, chacune ouvre son onglet. */
 function vBilan() {
-  const m = now(), y = +m.slice(0, 4), p = Calc.patrimoine(S, prices, m), b = moisBudget(m), im = Calc.impotAnnee(S, y), cs = S.accounts.filter(inv), val = cs.reduce((t, a) => t + Calc.valeurCompte(S, a, prices) * Calc.part(a), 0);
+  const m = now(), y = +m.slice(0, 4), p = Calc.patrimoine(S, prices, m), b = moisBudget(m), im0 = Calc.impotAnnee(S, y), im1 = im0.total ? null : Calc.impotAnnee(S, y + 1), im = im1?.total ? im1 : im0, cs = S.accounts.filter(inv), val = cs.reduce((t, a) => t + Calc.valeurCompte(S, a, prices) * Calc.part(a), 0);
   let gain = 0, conn = 0; for (const x of S.positions) { const a = S.accounts.find(a => a.id === x.account), k = num(x.qty) * num(x.pru) * (a ? Calc.part(a) : 1); if (k) { conn += k; gain += num(x.qty) * Calc.cours(x, prices).v * (a ? Calc.part(a) : 1) - k; } }
   const B = Calc.baseProjets(S, prices, m), cap = Calc.capacite(B), L = S.projets.map(x => ({ x, r: Calc.projet(x, B) })).filter(o => o.r.judicieux).sort((u, v) => u.r.judicieux.k - v.r.judicieux.k)[0], besoin = B.reserve * B.N[1].charges, tenus = B.N[1].charges > 0 ? B.N[1].dispo / B.N[1].charges : 0;
   const rang = (a, ic, c, t, st, v) => `<button class="row" ${a} style="--c:${c}"><span class="pi" aria-hidden="true"><svg viewBox="0 0 24 24">${ic}</svg></span><span class="t"><strong>${t}</strong><span>${st}</span></span><span class="v"><strong class="num">${v}</strong></span></button>`;
@@ -409,7 +428,7 @@ function vBilan() {
   return `<div class="carte bil"><p class="mut">Patrimoine net aujourd’hui</p><div class="hero">${eur(p.net)}</div>
   ${rang('data-v="accueil"', IC.accueil, 'var(--s1)', 'Patrimoine', p.dettes ? 'Avant emprunts' : 'Tout ce que tu possèdes', eur(p.brut))}
   ${rang('data-v="placements"', IC.placements, 'var(--s3)', 'Bourse', conn ? `<span class="${cls(gain)}" style="display:inline">${gain > 0 ? '+' : ''}${pct(gain / conn)}</span> sur tes titres` : 'Tes placements', eur(val))}
-  ${rang('data-v="impots"', IC.impots, 'var(--s5)', 'Impôts', `Estimation sur tes revenus ${y}`, S.income.steps.length ? eur(im.total) : '–')}
+  ${rang('data-v="impots"', IC.impots, 'var(--s5)', 'Impôts', im === im0 ? `Estimation sur tes revenus ${y}` : `Estimation sur tes revenus ${y + 1}. Rien à payer sur ${y}`, S.income.steps.length ? eur(im.total) : '–')}
   ${rang('data-v="budget"', IC.budget, 'var(--s2)', 'Budget', 'Reste pour épargner ce mois-ci', S.income.steps.length ? eur(b.reste) : '–')}
   ${p.dettes ? rang('data-a="ouvre:budget/b-prets"', PI.pret, 'var(--s2)', 'Emprunts', b.pay ? eur(b.pay) + ' par mois' : 'Restant dû', eur(-p.dettes)) : ''}
   ${rang('data-v="projets"', IC.projets, 'light-dark(#0e9bb8,#22b4d2)', 'Projets', L ? esc(L.x.name || PROJETS[L.x.type]) : S.projets.length ? 'Rien de judicieux pour l’instant' : 'Aucun projet', L ? (L.r.judicieux.k === 1 ? 'Maintenant' : maj(moisTxt(L.r.judicieux.ym, { month: 'short', year: 'numeric' }))) : '–')}</div>
@@ -489,7 +508,7 @@ const V = {
     const ans = []; for (let a = 2026; a <= Math.max(new Date().getFullYear() + 3, 2029); a++) ans.push(a);
     return tete('Impôts') + `<div class="seg" aria-label="Année des revenus" style="margin-top:0">${ans.map(a => `<button data-a="an:${a}" aria-pressed="${a === y}">Revenus ${a}</button>`).join('')}</div><div class="two"><div>
     <div class="carte"><p class="mut">Impôt estimé</p><div class="hero">${eur(r.total)}</div><p class="mut">Sur tes revenus ${y}, déclarés en ${y + 1}${r.joint ? ', pour le couple' : ''}</p></div>
-    ${r.attached ? '<div class="note">Cette année-là, tu es rattaché à tes parents : tes revenus figurent sur leur déclaration.</div>' : ''}</div><div class="plis">${pli('i-calc', 'Calcul de l’impôt', 'Ma situation et mes revenus', '', `<div class="scroll" style="margin-top:14px"><table>${l('Ton salaire net imposable', eur(r.moi))}${l(`${r.abatt.type === '10 %' ? 'Abattement de 10 %' : 'Frais réels'}`, eur(-r.abatt.v))}${r.joint ? l('Revenu imposable du conjoint, après abattement', eur(r.cj - r.abattCj.v)) : ''}${l('Revenu soumis au barème', eur(r.rni))}${l('Parts fiscales', String(r.ir.parts).replace('.', ','))}${l('Tranche la plus haute atteinte', pct(r.ir.tmi, 0))}${r.ir.decote ? l('Décote', eur(-r.ir.decote)) : ''}${l('Impôt sur les salaires', eur(r.ir.net), 'tot')}${l('Taux moyen sur le net imposable', pct(r.taux))}${r.cap.total ? l('Prélèvements sociaux sur placements (18,6 %)', eur(r.cap.ps)) + l(`Impôt sur placements, ${r.cap.mieux === 'pfu' ? 'taux fixe de 12,8 %' : 'option barème'}`, eur(Math.min(r.cap.pfu, r.cap.bareme))) : ''}${r.cap.crypto ? l('Impôt et prélèvements sur cryptomonnaies (31,4 %)', eur(r.cap.crypto)) : ''}</table></div>
+    ${pourquoiZero(r, y)}</div><div class="plis">${pli('i-calc', 'Calcul de l’impôt', 'Ma situation et mes revenus', '', `<div class="scroll" style="margin-top:14px"><table>${l('Ton salaire net imposable', eur(r.moi))}${l(`${r.abatt.type === '10 %' ? 'Abattement de 10 %' : 'Frais réels'}`, eur(-r.abatt.v))}${r.joint ? l('Revenu imposable du conjoint, après abattement', eur(r.cj - r.abattCj.v)) : ''}${l('Revenu soumis au barème', eur(r.rni))}${l('Parts fiscales', String(r.ir.parts).replace('.', ','))}${l('Tranche la plus haute atteinte', pct(r.ir.tmi, 0))}${r.ir.decote ? l('Décote', eur(-r.ir.decote)) : ''}${l('Impôt sur les salaires', eur(r.ir.net), 'tot')}${l('Taux moyen sur le net imposable', pct(r.taux))}${r.cap.total ? l('Prélèvements sociaux sur placements (18,6 %)', eur(r.cap.ps)) + l(`Impôt sur placements, ${r.cap.mieux === 'pfu' ? 'taux fixe de 12,8 %' : 'option barème'}`, eur(Math.min(r.cap.pfu, r.cap.bareme))) : ''}${r.cap.crypto ? l('Impôt et prélèvements sur cryptomonnaies (31,4 %)', eur(r.cap.crypto)) : ''}</table></div>
     ${Calc.interets(S).brut && !num(reg.int) ? `<div class="note">Les intérêts de tes comptes rémunérés ne sont pas dans ce total. Saisis le montant reçu en ${y} dans « Revenus ${y} ».</div>` : ''}
     <div class="acts"><button class="pill" data-a="situation">Ma situation</button><button class="pill" data-a="revenus">Revenus ${y}</button></div>`, PI.calcul)}
     ${r.marie ? pli('i-mariage', r.anneeMariage ? 'Année du mariage' : 'Effet du mariage', r.anneeMariage ? 'Déclaration commune ou séparée ?' : '', '', `<div class="scroll"><table>${l('Déclaration commune', eur(r.commun.net))}${l('Deux déclarations séparées', `${eur(r.seul.net)} + ${eur(r.seulCj.net)} = ${eur(r.seul.net + r.seulCj.net)}`)}${l('Écart avec la déclaration commune', sg(r.commun.net - r.seul.net - r.seulCj.net), 'tot')}</table></div>${r.anneeMariage ? `<label class="c"><input type="checkbox" id="sepa" ${S.tax.separate ? 'checked' : ''}><span>Choisir deux déclarations séparées pour ${y}</span></label>` : ''}${!num(S.tax.partner) ? '<p class="sm mut">Calculé avec un revenu nul pour le conjoint. Modifie-le dans « Ma situation ».</p>' : ''}`, PI.duo) : ''}
