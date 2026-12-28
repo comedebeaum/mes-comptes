@@ -11,6 +11,9 @@ const B = {
   demiPart: 1847, abattMin: 509, abattMax: 14555, seuilRecouvrement: 61,
   pfuIR: .128, ps: .186,
   pmss: { 2026: 4005, 2027: 4075 },
+  /* SMIC mensuel moyen de l'année : 5 mois à 1 823,03, 6 à 1 867,02 et 1 à 1 897,35 en 2026 ; dernier montant connu ensuite. */
+  smic: { 2026: 1851.22, 2027: 1897.35 },
+  aide: { plafond: 6855, min: 454, max: 4439 },
   /* Avantage logement 2026 : [coefficient du plafond mensuel, 1 pièce, par pièce] */
   logement: [[.5, 79.7, 42.6], [.6, 93, 59.7], [.7, 106.2, 79.7], [.9, 119.4, 99.5], [1.1, 146.4, 126.1], [1.3, 172.6, 152.4], [1.5, 199.4, 185.7], [Infinity, 225.6, 212.3]]
 };
@@ -47,6 +50,8 @@ const joursMois = ym => new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate();
 const prorata = (from, ym) => from && ymOf(from) === ym && +from.slice(8, 10) > 1 ? (joursMois(ym) - +from.slice(8, 10) + 1) / joursMois(ym) : 1;
 /* Fiche de paie simplifiée. avec=false : même brut, sans avantage logement. */
 function paie(s, ym, opt = {}) {
+  /* Étudiant ou sans salaire : le salaire saisi est gardé mais ignoré ; seul compte l'argent reçu chaque mois. */
+  if (s.income.sans) return { G: 0, prime: 0, R: 0, F: 0, P: 0, L: 0, base: 0, cot: 0, autres: 0, net: num(s.income.recu), imposable: 0 };
   const y = +ym.slice(0, 4), h = s.housing, avec = opt.avec !== false;
   const G = brutMensuel(s, ym, opt.growth, opt.now), prime = opt.sansPrime ? 0 : primes(s, ym);
   const on = avec && G > 0 && h.on && (!h.from || ymOf(h.from) <= ym);
@@ -104,23 +109,29 @@ function impotMax(s, y) {
   const actuel = r.joint ? r.total - r.ir.net + r.maPart : r.total, une = impotAnnee(seul, y).total;
   return { r, max, total: max.total, actuel, foyer: une - actuel, logement: max.total - une, ecart: max.total - actuel };
 }
+/* Revenus d'une année sans salaire : part exonérée, part imposable, aide des parents. */
+function revenusSans(s, y) {
+  const e = (s.tax.etu || {})[y] || {}, m = y <= 2026 ? B.smic[2026] : B.smic[2027], pj = e.jeune === false ? 0 : Math.round(3 * m), ps = Math.round(12 * m);
+  const job = num(e.job), stage = num(e.stage), autre = num(e.autre), aide = Math.min(num(e.aide), B.aide.plafond), exoJob = Math.min(job, pj), exoStage = Math.min(stage, ps);
+  return { job, stage, autre, aide, aideNette: aide - Math.min(aide, Math.max(B.aide.min, Math.min(B.aide.max, aide * .1))), exoJob, exoStage, pj, ps, salaires: job - exoJob + stage - exoStage + autre };
+}
 function impotAnnee(s, y, opt = {}) {
-  const t = s.tax, sal = salaireAnnuel(s, y, opt), ov = num((t.known || {})[y]);
-  const moi = opt.avec !== false && ov ? ov : sal.imposable;
+  const t = s.tax, sal = salaireAnnuel(s, y, opt), sans = s.income.sans ? revenusSans(s, y) : null, ov = sans ? 0 : num((t.known || {})[y]);
+  const moi = sans ? sans.salaires : opt.avec !== false && ov ? ov : sal.imposable, pens = sans ? sans.aideNette : 0;
   const attached = t.firstYear && y < +t.firstYear;
   const my = t.marriage ? +t.marriage.slice(0, 4) : null, marie = t.status === 'marie' || (my && y >= my), anneeMariage = !!my && y === my && t.status !== 'marie';
   const cj = marie ? num(t.partner) : 0, enf = Math.max(0, Math.floor(num(t.children)));
   const cap = (t.capital || {})[y] || {}, div = num(cap.div), pv = num(cap.gain), int = num(cap.int), cr = Math.max(0, num(cap.crypto)) * (B.ps + B.pfuIR);
   const aMoi = abattre(moi, num(t.real)), aCj = abattre(cj, num(t.partnerReal));
-  const seul = impot(moi - aMoi.v, false, marie ? 0 : enf), seulCj = impot(cj - aCj.v, false, enf);
-  const commun = impot(moi - aMoi.v + cj - aCj.v, true, enf);
+  const seul = impot(moi - aMoi.v + pens, false, marie ? 0 : enf), seulCj = impot(cj - aCj.v, false, enf);
+  const commun = impot(moi - aMoi.v + pens + cj - aCj.v, true, enf);
   const joint = marie && !(anneeMariage && t.separate);
   const ir = attached ? { ...seul, net: 0 } : joint ? commun : seul;
   const totalCap = div + pv + int, ps = totalCap * B.ps, pfu = totalCap * B.pfuIR;
-  const rni = joint ? moi - aMoi.v + cj - aCj.v : moi - aMoi.v, e2 = joint || !marie ? enf : 0;
+  const rni = joint ? moi - aMoi.v + pens + cj - aCj.v : moi - aMoi.v + pens, e2 = joint || !marie ? enf : 0;
   const capBareme = Math.max(0, impot(rni + div * .6 + pv + int, joint, e2).net - ir.net);
-  const foyer = joint ? moi + cj : moi, taux = attached || !foyer ? 0 : ir.net / foyer;
-  return { y, sal, moi, cj, abatt: aMoi, abattCj: aCj, attached, marie, anneeMariage, joint, ir, seul, seulCj, commun, rni, taux, maPart: moi * taux,
+  const brutMoi = moi + (sans ? sans.aide : 0), foyer = joint ? brutMoi + cj : brutMoi, taux = attached || !foyer ? 0 : ir.net / foyer;
+  return { y, sal, moi, sans, cj, abatt: aMoi, abattCj: aCj, attached, marie, anneeMariage, joint, ir, seul, seulCj, commun, rni, taux, maPart: brutMoi * taux,
     cap: { crypto: cr, total: totalCap, ps, pfu, bareme: capBareme, mieux: capBareme < pfu ? 'bareme' : 'pfu' }, total: ir.net + (attached ? 0 : ps + Math.min(pfu, capBareme) + cr) };
 }
 
@@ -131,6 +142,7 @@ function logement(s, hm, opt = {}) {
 }
 /* Part du logement remboursée par la personne qui partage le logement : sur le coût réel, avantage déduit, ou sur le loyer du propriétaire. */
 function participation(s, ym, opt = {}, c = null) {
+  if (s.income.sans) return 0;
   const h = s.housing, p = Math.min(100, num(h.co)) / 100;
   if (!h.on || !p || h.from && ymOf(h.from) > ym) return 0;
   const loyer = h.mode === 'echange' ? num(h.bail) + num(h.charges) + num(h.mrh) : num(h.rent);
@@ -249,7 +261,7 @@ function projeter(s, prices, now, mois, f) {
   for (let k = 1; k <= mois; k++) {
     const ym = ymAdd(now, k), y = +ym.slice(0, 4);
     taux[y] ??= impotAnnee(s, y, opt).taux;
-    const p = paie(s, ym, opt), net = p.net - p.imposable * taux[y], loc = s.housing.on && (tout || num(s.housing.co)) && (!s.housing.from || ymOf(s.housing.from) <= ym) ? loge[y] ??= logement(s, ym, opt) : null, recu = loc ? participation(s, ym, opt, loc) : 0;
+    const p = paie(s, ym, opt), net = p.net - p.imposable * taux[y], loc = s.housing.on && !s.income.sans && (tout || num(s.housing.co)) && (!s.housing.from || ymOf(s.housing.from) <= ym) ? loge[y] ??= logement(s, ym, opt) : null, recu = loc ? participation(s, ym, opt, loc) : 0;
     const dep = budgetMois(s, ym) * Math.pow(1 + num(f.infl) / 100, k / 12);
     let pay = 0, dettes = 0, apport = 0;
     for (const { l, e, q } of prets) { const st = etatPret(l, ym, e); pay += st.pay * q; dettes += st.crd * q; if (e.rows.length && e.rows[0].ym === ym) { if (num(l.asset)) { autre += num(l.asset) * q; const x = Math.max(0, num(l.asset) - num(l.amount)) * q; cash -= x; apport += x; } else if (l.cashIn) cash += num(l.amount) * q; } }
@@ -375,6 +387,6 @@ function conseils(pr) {
   const h = { court: 0, moyen: 1, long: 2, tres: 3 }[pr.horizon] ?? 1, q = { faible: 0, moyen: 1, fort: 2 }[pr.risque] ?? 1, t = { peu: 0, moyen: 1, fort: 2 }[pr.temps] ?? 1, m = { court: 0, moyen: 1, long: 2 }[pr.mobil] ?? 1, but = k => pr.but === k;
   return [['livret', [5, 2, 0, -1][h] + [2, 0, -1][q]], ['av', [2, 4, 2, 1][h] + [2, 1, 0][q]], ['etf', [-3, 1, 4, 5][h] + [-2, 1, 2][q] + (but('grandir') ? 1 : 0)], ['scpi', [-3, 0, 2, 3][h] + (but('revenus') ? 2 : 0) + [1, 0, 0][t]], ['loc', [-4, -1, 3, 4][h] + [-3, 0, 2][t] + (but('revenus') ? 2 : 0)], ['rp', [-4, 0, 3][m] + (but('loger') ? 4 : 0)]].map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n);
 }
-root.Calc = { PJ, IMMO, ROUES, mensualite, restantDu, valeurRoues, impotPV, baseProjets, devis, compare, financier, projet, capacite, rente, conseils, logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, impotMax, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
+root.Calc = { PJ, IMMO, ROUES, mensualite, restantDu, valeurRoues, impotPV, baseProjets, devis, compare, financier, projet, capacite, rente, conseils, logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, revenusSans, impotMax, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
 if (typeof module !== 'undefined') module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
