@@ -337,9 +337,10 @@ function devis(p, b, k, fort) {
   const prix = num(p.price) * q * Math.pow(1 + evo / 100, k / 12), frais = immo ? prix * PJ.frais[p.etat === 'neuf' ? 'neuf' : 'ancien'] : 0, credit = immo || roues && p.finance === 'credit';
   const apport = !credit ? prix : immo ? (fort ? frais + prix * PJ.apport : Math.max(frais, prix * PJ.apport)) : fort ? prix * .2 : 0;
   const K = Math.max(0, prix + frais - apport), n = Math.round(num(p.duree) * 12), taux = num(p.taux), ass = immo ? K * PJ.ass / 1200 : 0, mens = mensualite(K, taux, n) + ass;
+  const meubles = immo ? num(p.meubles) * q * Math.pow(1 + b.infl / 100, k / 12) : 0; /* payés comptant, hors crédit */
   const g = Math.pow(1 + evo / 100, k / 12), charges = immo ? (num(p.charges) ? num(p.charges) * q / 12 * Math.pow(1 + b.infl / 100, k / 12) : prix * PJ.chargesImmo / 12) : num(p.charges) * Math.pow(1 + b.infl / 100, k / 12);
   const loyer = p.type === 'rp' ? num(p.loyer) * g : p.type === 'loc' ? num(p.loyer) * q * g : 0;
-  return { prix, frais, apport, credit: K, n, taux, ass, mens, charges, loyer };
+  return { prix, frais, meubles, apport: apport + meubles, credit: K, n, taux, ass, mens, charges, loyer };
 }
 /* Loyers imposés au régime micro : meublé 50 % d'abattement et 18,6 % de prélèvements ; vide 30 % et 17,2 %. */
 const impotLoyer = (p, l, tmi) => p.type !== 'loc' ? 0 : l * (p.meuble === 'vide' ? .7 * (tmi + .172) : .5 * (tmi + .186));
@@ -368,17 +369,20 @@ function rente(p, b, k, fort = true) {
   let quand = null; for (let j = 1; j <= b.mois && !quand; j++) { const a = seul(j), x = b.N[j]; if (a !== null && x.dispo - b.reserve * x.charges >= a) quand = { k: j, ym: x.ym }; }
   return { recu, impot, charges: d.charges, mens, apres, pendant: apres - mens, seul: seul(k), quand, ans: d.n / 12 };
 }
+/* Situation si le projet est réalisé dans k mois. */
+function etatProjet(p, b, k, fort) {
+  const immo = IMMO.includes(p.type), fin = p.type === 'fin', n = Math.max(12, Math.round(num(p.garde) * 12));
+  const x = b.N[k], mois = fort ? b.reserve : Math.min(3, b.reserve), libre = x.dispo - mois * x.charges;
+  if (fin) return { k, ym: x.ym, epargne: p.support === 'livret' ? x.dispo >= num(p.price) : libre >= num(p.price) - .5 && libre >= 0, budget: x.reste >= num(p.mensuel), dette: true, poids: true, libre };
+  const d = devis(p, b, k, fort), rev = (p.type === 'rp' ? x.netSans : x.net) + (p.type === 'loc' ? .7 * d.loyer : 0), autresLoyers = p.type === 'rs' || p.type === 'loc' ? b.loyer : 0, dette = d.credit > 0 ? (x.pay + d.mens + autresLoyers) / Math.max(1, rev) : 0, recu = p.type === 'loc' ? d.loyer * (1 - PJ.vacance) : d.loyer, solde = x.reste - (d.credit > 0 ? d.mens : 0) - d.charges + recu - impotLoyer(p, recu, x.tmi);
+  const usure = immo ? 0 : (d.prix - valeurRoues(d.prix, p.etat, n)) / n + d.charges + (d.credit > 0 ? (d.mens * d.n - d.credit) / d.n : 0);
+  return { k, ym: x.ym, d, libre, epargne: libre >= d.apport - .5, budget: solde >= 0, dette: dette <= PJ.effort, effort: dette, solde, usure, poids: !fort || immo || usure <= PJ.partVehicule * x.net };
+}
+const tenable = e => e.epargne && e.budget && e.dette && e.poids;
 /* Première date où l'achat est possible, puis première date où il est judicieux. */
 function projet(p, b) {
-  const immo = IMMO.includes(p.type), fin = p.type === 'fin', n = Math.max(12, Math.round(num(p.garde) * 12));
-  const etat = (k, fort) => {
-    const x = b.N[k], mois = fort ? b.reserve : Math.min(3, b.reserve), libre = x.dispo - mois * x.charges;
-    if (fin) return { k, ym: x.ym, epargne: p.support === 'livret' ? x.dispo >= num(p.price) : libre >= num(p.price) - .5 && libre >= 0, budget: x.reste >= num(p.mensuel), dette: true, poids: true, libre };
-    const d = devis(p, b, k, fort), rev = (p.type === 'rp' ? x.netSans : x.net) + (p.type === 'loc' ? .7 * d.loyer : 0), autresLoyers = p.type === 'rs' || p.type === 'loc' ? b.loyer : 0, dette = d.credit > 0 ? (x.pay + d.mens + autresLoyers) / Math.max(1, rev) : 0, recu = p.type === 'loc' ? d.loyer * (1 - PJ.vacance) : d.loyer, solde = x.reste - (d.credit > 0 ? d.mens : 0) - d.charges + recu - impotLoyer(p, recu, x.tmi);
-    const usure = immo ? 0 : (d.prix - valeurRoues(d.prix, p.etat, n)) / n + d.charges + (d.credit > 0 ? (d.mens * d.n - d.credit) / d.n : 0);
-    return { k, ym: x.ym, d, libre, epargne: libre >= d.apport - .5, budget: solde >= 0, dette: dette <= PJ.effort, effort: dette, solde, usure, poids: !fort || immo || usure <= PJ.partVehicule * x.net };
-  };
-  const ok = e => e.epargne && e.budget && e.dette && e.poids, cherche = fort => { for (let k = 1; k <= b.mois; k++) { const e = etat(k, fort); if (ok(e)) return e; } return null; };
+  const immo = IMMO.includes(p.type), fin = p.type === 'fin', n = Math.max(12, Math.round(num(p.garde) * 12)), etat = (k, fort) => etatProjet(p, b, k, fort);
+  const cherche = fort => { for (let k = 1; k <= b.mois; k++) { const e = etat(k, fort); if (tenable(e)) return e; } return null; };
   const possible = cherche(false), solide = cherche(true), ref = solide || possible || etat(1, true), c = fin ? financier(p, b) : compare(p, b, ref.k, n, ref !== possible || !!solide);
   const seuilOk = fin ? num(p.garde) >= (PJ.mini[p.support] ?? 0) : p.type === 'rp' || p.type === 'loc' ? c.ecart >= 0 : p.etat !== 'neuf' || immo;
   /* Durée à partir de laquelle l'achat dépasse la bourse, cherchée jusqu'à 30 ans. */
@@ -386,12 +390,26 @@ function projet(p, b) {
   return { possible, solide, judicieux: solide && seuilOk ? solide : null, seuilOk, auj: etat(1, true), min: etat(1, false), ref, c, seuil, n };
 }
 /* Capacité actuelle : 35 % du net avant impôt, moins les crédits en cours. */
+/* Appartement à louer calculé sans rien demander : trois logements types aux prix moyens d'une ville.
+   Prix et loyers hors charges au m² : milieu des fourchettes publiées en 2026, arrondis. Charges : copropriété non récupérable et taxe foncière. */
+const REFLOC = { ville: 'Clermont-Ferrand', p1: 2400, p2: 2250, p3: 2130, l1: 15, l2: 12, l3: 10, charges: 34, meubles: 2750 };
+const TAILLES = [['Studio', 25], ['Deux-pièces', 40], ['Trois-pièces', 65]];
+const refLoc = x => Object.fromEntries(Object.entries(REFLOC).map(([k, v]) => [k, k === 'ville' ? (x?.[k] || v) : num(x?.[k]) || v]));
+const bienLoc = (R, i, prix) => { const s = prix ? prix / R['p' + (i + 1)] : TAILLES[i][1]; return { type: 'loc', nom: TAILLES[i][0], surface: s, price: s * R['p' + (i + 1)], loyer: s * R['l' + (i + 1)], charges: s * R.charges, meubles: R.meubles, share: '100', etat: 'ancien', duree: '25', taux: PJ.taux[25], evo: PJ.evo, garde: '30', meuble: 'meuble' }; };
+/* Prix maximal d'un logement loué qui reste solide dans k mois, frais et meubles compris dans le calcul. */
+function budgetLoc(b, k, R) { let lo = 0, hi = 1e6; for (let j = 0; j < 40; j++) { const m = (lo + hi) / 2; if (tenable(etatProjet(bienLoc(R, 1, m), b, k, true))) lo = m; else hi = m; } return lo < 1000 ? 0 : lo; }
+function locatif(b, ref) {
+  const R = refLoc(ref), biens = TAILLES.map((_, i) => { const p = bienLoc(R, i), r = projet(p, b), e = r.solide || r.auj; return { p, r, e, rente: rente(p, b, e.k, true) }; });
+  /* Le premier à portée ; à date égale, celui qui rapporte le plus face à la bourse. */
+  const choix = biens.filter(x => x.r.solide).sort((x, y) => x.r.solide.k - y.r.solide.k || y.r.c.ecart - x.r.c.ecart)[0] || null;
+  return { R, biens, choix, budgets: [1, 12, 36, 60].map(k => ({ k, max: budgetLoc(b, k, R) })) };
+}
 function capacite(b, duree = 25, rp = false) { const x = b.N[1], m = Math.max(0, (rp ? x.netSans : x.net) * PJ.effort - x.pay), i = PJ.taux[duree] / 1200, n = duree * 12, u = (i / (1 - Math.pow(1 + i, -n))) + PJ.ass / 1200, K = m / u, libre = Math.max(0, x.dispo - b.reserve * x.charges); return { mens: m, emprunt: K, libre, manque: Math.max(0, b.reserve * x.charges - x.dispo) }; }
 /* Classement des familles de placements selon les réponses au guide : barème simple et visible. */
 function conseils(pr) {
   const h = { court: 0, moyen: 1, long: 2, tres: 3 }[pr.horizon] ?? 1, q = { faible: 0, moyen: 1, fort: 2 }[pr.risque] ?? 1, t = { peu: 0, moyen: 1, fort: 2 }[pr.temps] ?? 1, m = { court: 0, moyen: 1, long: 2 }[pr.mobil] ?? 1, but = k => pr.but === k;
   return [['livret', [5, 2, 0, -1][h] + [2, 0, -1][q]], ['av', [2, 4, 2, 1][h] + [2, 1, 0][q]], ['etf', [-3, 1, 4, 5][h] + [-2, 1, 2][q] + (but('grandir') ? 1 : 0)], ['scpi', [-3, 0, 2, 3][h] + (but('revenus') ? 2 : 0) + [1, 0, 0][t]], ['loc', [-4, -1, 3, 4][h] + [-3, 0, 2][t] + (but('revenus') ? 2 : 0)], ['rp', [-4, 0, 3][m] + (but('loger') ? 4 : 0)]].map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n);
 }
-root.Calc = { PJ, IMMO, ROUES, mensualite, restantDu, valeurRoues, impotPV, baseProjets, devis, compare, financier, projet, capacite, rente, conseils, logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, LEGERS, energie, recharge, revenusSans, impotMax, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
+root.Calc = { PJ, IMMO, ROUES, mensualite, restantDu, valeurRoues, impotPV, baseProjets, devis, compare, financier, projet, capacite, rente, conseils, logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, LEGERS, energie, recharge, etatProjet, locatif, refLoc, REFLOC, TAILLES, revenusSans, impotMax, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
 if (typeof module !== 'undefined') module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
