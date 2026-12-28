@@ -212,8 +212,13 @@ const ETATS = { restaurer: 'c1', moyen: 'c2', bon: 'c3', excellent: 'c4' };
 const coteEtat = (v, e) => { const i = +ETATS[e]?.[1] || 3; for (const d of [0, 1, -1, 2, -2, 3, -3]) { const x = num(v['c' + (i + d)]); if (x) return x; } return 0; };
 /* Carrosserie, mécanique et partie cycle comptent chacune pour un tiers. */
 const cote = v => num(v.manual) || (coteEtat(v, v.body) + coteEtat(v, v.meca) + coteEtat(v, v.cycle)) / 3;
+/* Énergie d'un véhicule : aucune pour un vélo classique, sinon carburant ou électricité. */
+const LEGERS = ['velo', 'velec', 'trott'], energie = v => v.type === 'velo' ? 'sans' : v.type === 'velec' || v.type === 'trott' || v.energie === 'elec' ? 'elec' : 'carburant';
+/* Recharge : prix d'un plein de batterie, autonomie théorique et coût aux 100 km. */
+const recharge = v => ({ plein: num(v.batt) * num(v.prixKwh), autonomie: num(v.kwh) ? num(v.batt) / num(v.kwh) * 100 : 0, cent: num(v.kwh) * num(v.prixKwh) });
 function fraisAn(v) {
-  const o = { assurance: num(v.ins) * (v.insPer === 'an' ? 1 : 12), essence: num(v.kmMois) * 12 * num(v.conso) / 100 * num(v.litre), entretien: num(v.maint), autres: num(v.other) };
+  const en = energie(v), cent = en === 'elec' ? recharge(v).cent : en === 'sans' ? 0 : num(v.conso) * num(v.litre);
+  const o = { assurance: num(v.ins) * (v.insPer === 'an' ? 1 : 12), essence: num(v.kmMois) * 12 / 100 * cent, entretien: num(v.maint), autres: num(v.other) };
   o.total = o.assurance + o.essence + o.entretien + o.autres; return o;
 }
 const fraisVehicules = s => (s.vehicles || []).reduce((t, v) => t + (v.inBudget === false ? 0 : fraisAn(v).total / 12 * part(v)), 0);
@@ -387,6 +392,6 @@ function conseils(pr) {
   const h = { court: 0, moyen: 1, long: 2, tres: 3 }[pr.horizon] ?? 1, q = { faible: 0, moyen: 1, fort: 2 }[pr.risque] ?? 1, t = { peu: 0, moyen: 1, fort: 2 }[pr.temps] ?? 1, m = { court: 0, moyen: 1, long: 2 }[pr.mobil] ?? 1, but = k => pr.but === k;
   return [['livret', [5, 2, 0, -1][h] + [2, 0, -1][q]], ['av', [2, 4, 2, 1][h] + [2, 1, 0][q]], ['etf', [-3, 1, 4, 5][h] + [-2, 1, 2][q] + (but('grandir') ? 1 : 0)], ['scpi', [-3, 0, 2, 3][h] + (but('revenus') ? 2 : 0) + [1, 0, 0][t]], ['loc', [-4, -1, 3, 4][h] + [-3, 0, 2][t] + (but('revenus') ? 2 : 0)], ['rp', [-4, 0, 3][m] + (but('loger') ? 4 : 0)]].map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n);
 }
-root.Calc = { PJ, IMMO, ROUES, mensualite, restantDu, valeurRoues, impotPV, baseProjets, devis, compare, financier, projet, capacite, rente, conseils, logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, revenusSans, impotMax, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
+root.Calc = { PJ, IMMO, ROUES, mensualite, restantDu, valeurRoues, impotPV, baseProjets, devis, compare, financier, projet, capacite, rente, conseils, logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, LEGERS, energie, recharge, revenusSans, impotMax, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
 if (typeof module !== 'undefined') module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
