@@ -30,7 +30,7 @@ const theme = () => { if (S.theme === 'auto') { if (document.documentElement.dat
 /* ---------- Formulaires ---------- */
 const dlg = $('#dlg');
 /* Mode discret : masque les montants affichés en gros (totaux et chiffres principaux) avant leur affichage à l'écran. */
-const GROS = '.hero, .tiles b, .tv, tr.tot td';
+const GROS = '.hero, .tiles b, .tv, tr.tot td, .bil .v strong';
 const cacher = el => { if (S.discret) el.querySelectorAll(GROS).forEach(x => { const w = document.createTreeWalker(x, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const n = w.currentNode, t = n.data.replace(/[+\-−]?\d[\d\s]*(,\d+)?\s*€/g, CACHE); if (t !== n.data) n.data = t; } }); };
 for (const el of [$('#main'), dlg]) new MutationObserver(() => cacher(el)).observe(el, { childList: true, subtree: true });
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
@@ -344,7 +344,7 @@ function courbe(el, series, labels, h = 250, xs = null) {
 
 /* ---------- Vues ---------- */
 const IC = { accueil: '<path d="M4 19V9m5 10V5m5 14v-7m5 7V8"/>', placements: '<path d="M3 17l6-6 4 4 8-9M15 6h6v6"/>', budget: '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 11h18"/>', previsions: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', impots: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>', projets: '<path d="M6 21V4M6 5h12l-3 4 3 4H6"/>' };
-const NOM = { accueil: 'Patrimoine', impots: 'Impôts', budget: 'Budget', placements: 'Bourse', previsions: 'Prévisions', projets: 'Projets' }; /* Ordre des onglets, et ordre dans lequel ils se débloquent. */
+const NOM = { accueil: 'Patrimoine', placements: 'Bourse', impots: 'Impôts', budget: 'Budget', projets: 'Projets', previsions: 'Bilan' }; /* Ordre des onglets, et ordre dans lequel ils se débloquent. */
 const engr = `<button class="gear" data-a="reglages" aria-label="Réglages et sauvegarde"><svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg></button>`;
 const tete = t => `${reelles ? '<div class="ex"><span>Données fictives</span><button data-a="finEx">Quitter l’exemple</button></div>' : ''}<div class="top"><h1>${t}</h1><div class="tb"><button class="gear" data-a="oeil" aria-pressed="${!!S.discret}" aria-label="${S.discret ? 'Afficher les gros montants' : 'Masquer les gros montants'}"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>${S.discret ? '<path d="M4 4l16 16"/>' : ''}</svg></button>${engr}</div></div>`;
 const ini = s => esc(String(s).replace(/[^\p{L}\p{N} ]/gu, ' ').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase());
@@ -371,10 +371,11 @@ function manques() {
   }
   for (const v of S.vehicles) { const m = [['price', 'prix d’achat'], ['km', 'kilométrage'], ['ins', 'assurance'], ['kmMois', 'kilomètres par mois'], ['conso', 'consommation']].filter(([k]) => (v[k] === '' || v[k] == null) && (k !== 'conso' || num(v.kmMois))); if (!Calc.cote(v)) m.unshift(['manual', 'valeur']); if (m.length) M('accueil', 'veh:' + v.id + ':' + m.map(x => x[0]), 'vehicule:' + v.id, v.name, maj(m.map(x => x[1]).join(', ')), m.map(x => x[0])); }
   const sal = !S.income.steps.length, dep = S.budget.mode === 'cat' ? !S.budget.items.length : !num(S.budget.global) && !S.budget.items.length;
-  for (const v of ['budget', 'previsions', 'impots']) { if (sal) M(v, 'salaire', 'salaire+', 'Ton salaire', 'Brut par an', ['gross']); if (dep && v !== 'impots') M(v, 'depenses', 'guide', 'Tes dépenses', 'Montants du mois'); }
+  if (sal) M('impots', 'salaire', 'salaire+', 'Ton salaire', 'Brut par an', ['gross']); if (dep) M('budget', 'depenses', 'guide', 'Tes dépenses', 'Montants du mois');
   if (S.budget.mode === 'cat') for (const i of S.budget.items) if (!num(i.amount)) M('budget', 'poste:' + i.id, 'poste:' + i.id, i.name, 'Montant', ['amount']);
   for (const l of S.loans) if (l.rate === '' || l.rate == null) M('budget', 'pret:' + l.id, 'pret:' + l.id, l.name || PRETS[l.type], 'Taux', ['rate']);
-  if (S.housing.on && !num(S.housing.rent)) for (const v of ['budget', 'impots']) M(v, 'loyer', 'logement', 'Ton logement', 'Loyer sans avantage', ['rent']);
+  if (S.housing.on && !num(S.housing.rent)) M('impots', 'loyer', 'logement', 'Ton logement', 'Loyer sans avantage', ['rent']);
+  if (!S.profil.horizon) M('projets', 'guide', 'guideProjets', 'Tes projets', 'Répondre au guide');
   if (S.plan.tout && num(S.plan.reserve) && !S.accounts.some(a => KIND[a.type] === 'livret')) M('previsions', 'livret', 'livret+', 'Ta réserve', 'Livret où la placer');
   if (!S.tax.firstYear) M('impots', 'annee', 'situation', 'Ta situation fiscale', 'Première année déclarée seul', ['firstYear']);
   if ((S.tax.marriage || S.tax.status === 'marie') && S.tax.partner === '') M('impots', 'conjoint', 'situation', 'Ton conjoint', 'Revenu imposable par an', ['partner']);
@@ -393,6 +394,27 @@ function entoure() {
 }
 const puces = id => { const l = manques().filter(m => m.v === view && (m.a === 'compte:' + id || m.a === 'detail:' + id)); return l.length ? `<div class="puces">${l.map(m => `<button class="todo" data-a="todo:${esc(m.id)}">+ ${esc(m.t)}</button>`).join('')}</div>` : ''; };
 const POCHES = [['cash', 'Comptes courants', 'var(--s1)'], ['livret', 'Livrets', 'var(--s2)'], ['invest', 'Placements', 'var(--s3)'], ['vehicule', 'Véhicules', 'var(--s4)'], ['autre', 'Autres biens', 'var(--s5)']];
+/* Budget d'un mois : ce qui rentre, ce qui sort, ce qui reste. */
+const moisBudget = m => { const p = Calc.paie(S, m), net = p.net - p.imposable * Calc.impotAnnee(S, +m.slice(0, 4)).taux, dep = Calc.budgetMois(S, m), recu = Calc.participation(S, m), pay = S.loans.reduce((t, l) => t + Calc.etatPret(l, m).pay * Calc.part(l), 0); return { net, dep, recu, pay, reste: net + recu - dep - pay }; };
+/* Résumé global : une ligne par catégorie, chacune ouvre son onglet. */
+function vBilan() {
+  const m = now(), y = +m.slice(0, 4), p = Calc.patrimoine(S, prices, m), b = moisBudget(m), im = Calc.impotAnnee(S, y), cs = S.accounts.filter(inv), val = cs.reduce((t, a) => t + Calc.valeurCompte(S, a, prices) * Calc.part(a), 0);
+  let gain = 0, conn = 0; for (const x of S.positions) { const a = S.accounts.find(a => a.id === x.account), k = num(x.qty) * num(x.pru) * (a ? Calc.part(a) : 1); if (k) { conn += k; gain += num(x.qty) * Calc.cours(x, prices).v * (a ? Calc.part(a) : 1) - k; } }
+  const B = Calc.baseProjets(S, prices, m), cap = Calc.capacite(B), L = S.projets.map(x => ({ x, r: Calc.projet(x, B) })).filter(o => o.r.judicieux).sort((u, v) => u.r.judicieux.k - v.r.judicieux.k)[0], besoin = B.reserve * B.N[1].charges, tenus = B.N[1].charges > 0 ? B.N[1].dispo / B.N[1].charges : 0;
+  const rang = (a, ic, c, t, st, v) => `<button class="row" ${a} style="--c:${c}"><span class="pi" aria-hidden="true"><svg viewBox="0 0 24 24">${ic}</svg></span><span class="t"><strong>${t}</strong><span>${st}</span></span><span class="v"><strong class="num">${v}</strong></span></button>`;
+  const pts = [];
+  if (S.income.steps.length && b.reste < 0) pts.push(['warn', `Ce mois-ci, tes sorties dépassent tes revenus de ${eur(-b.reste)}.`]);
+  if (besoin > 0) pts.push(cap.manque > .5 ? ['warn', `Ton épargne couvre ${tenus.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} mois de charges, pour ${B.reserve} voulus.`] : ['', `Ta réserve de ${B.reserve} mois de charges est couverte par ton épargne.`]);
+  const reste = manques().length; if (reste) pts.push(['warn', `Il reste ${reste} information${reste > 1 ? 's' : ''} à compléter : ce bilan est partiel.`]);
+  return `<div class="carte bil"><p class="mut">Patrimoine net aujourd’hui</p><div class="hero">${eur(p.net)}</div>
+  ${rang('data-v="accueil"', IC.accueil, 'var(--s1)', 'Patrimoine', p.dettes ? 'Avant emprunts' : 'Tout ce que tu possèdes', eur(p.brut))}
+  ${rang('data-v="placements"', IC.placements, 'var(--s3)', 'Bourse', conn ? `<span class="${cls(gain)}" style="display:inline">${gain > 0 ? '+' : ''}${pct(gain / conn)}</span> sur tes titres` : 'Tes placements', eur(val))}
+  ${rang('data-v="impots"', IC.impots, 'var(--s5)', 'Impôts', `Estimation sur tes revenus ${y}`, S.income.steps.length ? eur(im.total) : '–')}
+  ${rang('data-v="budget"', IC.budget, 'var(--s2)', 'Budget', 'Reste pour épargner ce mois-ci', S.income.steps.length ? eur(b.reste) : '–')}
+  ${p.dettes ? rang('data-a="ouvre:budget/b-prets"', PI.pret, 'var(--s2)', 'Emprunts', b.pay ? eur(b.pay) + ' par mois' : 'Restant dû', eur(-p.dettes)) : ''}
+  ${rang('data-v="projets"', IC.projets, 'light-dark(#0e9bb8,#22b4d2)', 'Projets', L ? esc(L.x.name || PROJETS[L.x.type]) : S.projets.length ? 'Rien de judicieux pour l’instant' : 'Aucun projet', L ? (L.r.judicieux.k === 1 ? 'Maintenant' : maj(moisTxt(L.r.judicieux.ym, { month: 'short', year: 'numeric' }))) : '–')}</div>
+  ${pts.map(([c, t]) => `<div class="note ${c}">${t}</div>`).join('')}`;
+}
 const V = {
   projets: () => vProjets(),
   accueil() {
@@ -448,7 +470,7 @@ const V = {
   previsions() {
     const f = sim || S.plan, H = [[6, '6 mois'], [12, '1 an'], [36, '3 ans'], [60, '5 ans'], [120, '10 ans'], [240, '20 ans'], [360, '30 ans']];
     const s = (k, l, a, b, st, u = '%') => `<div class="sl"><div><label for="s-${k}">${l}</label><span class="val"><input id="n-${k}" inputmode="decimal" value="${esc(String(f[k]).replace('.', ','))}" aria-label="${l}, valeur exacte"> ${u}</span></div><input type="range" id="s-${k}" data-s="${k}" min="${a}" max="${b}" step="${st}" value="${esc(f[k])}"></div>`;
-    return tete('Prévisions') + `<div class="two"><div><div id="pv" class="carte"></div><div class="seg" aria-label="Durée">${H.map(([m, l]) => `<button data-a="hor:${m}" aria-pressed="${m === horizon}">${l}</button>`).join('')}</div><div class="chart" id="ch" data-l="Patrimoine net et patrimoine brut prévus"></div><div id="al"></div></div>
+    return tete('Prévisions et bilan') + vBilan() + `<section><h2>Prévisions</h2></section><div class="two"><div><div id="pv" class="carte"></div><div class="seg" aria-label="Durée">${H.map(([m, l]) => `<button data-a="hor:${m}" aria-pressed="${m === horizon}">${l}</button>`).join('')}</div><div class="chart" id="ch" data-l="Patrimoine net et patrimoine brut prévus"></div><div id="al"></div></div>
     <div class="plis">${pli('v-strat', 'Ma stratégie', f.tout ? 'Tout placer au-delà de la réserve' : 'Taux d’épargne', '', `<div class="seg"><button data-a="strat:1" aria-pressed="${!!f.tout}">Tout placer</button><button data-a="strat:" aria-pressed="${!f.tout}">Taux d’épargne</button></div>${f.tout ? `<p class="sm mut" style="margin-top:12px">Ta réserve reste sur tes livrets, tes comptes courants finissent chaque mois à 0 €, et tout le reste est placé.</p>${s('reserve', 'Réserve, en mois de charges', 0, 24, 1, 'mois')}<p class="sm" style="margin-top:20px"><strong>Répartition de ce qui est placé</strong></p><p class="sm mut">Bourse : <strong id="pb"></strong> (le reste)</p>${s('av', 'Assurance vie', 0, 100, 5)}${s('immo', 'Immobilier', 0, 100, 5)}<p class="sm" style="margin-top:20px"><strong>Hypothèses par an</strong></p>${s('rend', 'Rendement de la bourse', -5, 12, .5)}${s('rav', 'Rendement de l’assurance vie', 0, 8, .1)}${s('rimmo', 'Rendement de l’immobilier', -5, 10, .5)}` : `${s('pct', 'Part du salaire net épargnée', 0, 80, 1)}${s('invest', 'Part de cette épargne investie en bourse', 0, 100, 5)}${s('rend', 'Rendement annuel de la bourse', -5, 12, .5)}`}${s('growth', S.income.steps.length > 1 ? 'Hausse annuelle du salaire après ton tableau' : 'Hausse annuelle du salaire', 0, 10, .5)}<div class="acts"><button class="pill" data-a="carriere">Mon salaire année par année</button></div>${s('infl', 'Hausse annuelle des dépenses', 0, 8, .5)}
     <div class="acts"><button class="pill main" data-a="planOk" ${sim ? '' : 'disabled'}>Garder ce réglage</button><button class="pill" data-a="planNon" ${sim ? '' : 'disabled'}>Revenir à mon plan</button></div>`, PI.reglage)}<div id="pl"></div><div id="pt"></div></div></div>`;
   },
@@ -575,7 +597,7 @@ const complet = v => !manques().some(m => m.v === v) && (v !== 'accueil' || S.ac
 const ouvert = v => !!reelles || v === ORDRE[0] || S.projOk || S.ouverts.includes(v);
 function debloque() {
   if (reelles || S.projOk) return; const neufs = [];
-  for (let i = 1; i < ORDRE.length; i++) { const v = ORDRE[i]; if (ouvert(v)) continue; if (!complet(ORDRE[i - 1]) || v === 'projets' && ORDRE.some(x => x !== v && !complet(x))) break; S.ouverts = [...S.ouverts, v]; neufs.push(NOM[v]); }
+  for (let i = 1; i < ORDRE.length; i++) { const v = ORDRE[i]; if (ouvert(v)) continue; if (!ORDRE.slice(0, i).every(complet)) break; S.ouverts = [...S.ouverts, v]; neufs.push(NOM[v]); }
   if (neufs.length) { save(); setTimeout(() => toast(neufs.length > 1 ? `Onglets débloqués : ${neufs.join(', ')}` : `Onglet ${neufs[0]} débloqué`)); }
 }
 function vVerrou() {
@@ -689,6 +711,7 @@ const A = {
     ouvre(`<div class="in"><div class="top"><h2>${esc(nomCompte(a))}</h2>${ferme}</div><p>${num(a.balance) ? `Tu as saisi ${eur(num(a.balance))}, sans indiquer les titres achetés.` : 'Aucun titre n’est encore saisi.'} Pour voir ton gain, ajoute chaque titre avec sa quantité et son prix d’achat.</p>${num(a.balance) ? '<div class="note warn">Après avoir ajouté tes titres, ne laisse dans « Solde » que les espèces. Sinon, tes titres seraient comptés deux fois.</div>' : ''}<div class="acts"><button class="pill main wide" id="d1">Ajouter mes titres</button><button class="pill wide" id="d2">Modifier le solde</button>${num(a.balance) ? '<button class="pill wide" id="d3">Il n’y a que des espèces</button>' : ''}</div></div>`);
     $('#d1').onclick = () => { dlg.close(); view = 'placements'; render(1); $('#q').focus(); }; $('#d2').onclick = () => fCompte(a); if ($('#d3')) $('#d3').onclick = () => { dlg.close(); A.ignorer('titres:' + id); };
   },
+  ouvre(x) { const [v, id] = x.split('/'); plis.set(id, true); view = v; render(1); document.querySelector(`[data-p="${id}"]`)?.scrollIntoView({ block: 'start' }); },
   guideProjets, 'projet+': () => ajouteProjet(), projet: id => fProjet(trouve(S.projets, id)),
   oeil() { S.discret = !S.discret; save(); render(); toast(S.discret ? 'Gros montants masqués' : 'Montants affichés'); },
   guide, point() { month = ymAdd(month, -1); render(1); fReel(); }, loyerDouble: id => { S.budget.items = S.budget.items.filter(i => i.id !== id); save(); render(); toast('Loyer retiré des dépenses'); },
