@@ -1,4 +1,4 @@
-:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--panel:light-dark(#f4f4f5,#161617);--ink:light-dark(#0a0a0a,#fafafa);--mut:light-dark(#66666b,#9b9ba1);--line:light-dark(#e6e6e8,#29292b);--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);--s5:light-dark(#ee7fac,#e24d8b);--up:light-dark(#006c10,#35c94a);--down:light-dark(#c02728,#ff6f70);--warn:light-dark(#fff4d6,#3a2c06)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--panel:light-dark(#f4f4f5,#161617);--ink:light-dark(#0a0a0a,#fafafa);--mut:light-dark(#66666b,#9b9ba1);--line:light-dark(#e6e6e8,#29292b);--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);--s5:light-dark(#ee7fac,#e24d8b);--up:light-dark(#006c10,#35c94a);--down:light-dark(#c02728,#ff6f70);--warn:light-dark(#fff4d6,#3a2c06);--todo:light-dark(#7a3ff2,#a98bff);--ac:var(--s1)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 [hidden]{display:none!important}
 *{box-sizing:border-box;min-width:0}
@@ -59,3 +59,31 @@ dialog form,dialog .in{padding:22px 20px calc(24px + env(safe-area-inset-bottom)
 .ca{display:grid;grid-template-columns:64px minmax(0,1fr) 112px;gap:10px;align-items:center;padding:7px 0}.ca.ch{padding:16px 0 0}.ca strong small{display:block;font-weight:400;font-size:13px}.ca small.up{color:var(--up)}.ca small.down{color:var(--down)}#dlg .ca input,#dlg .ca select{margin:0;min-width:0}
 .box .seg [aria-pressed=true],.box .pill:not(.main),.note .pill:not(.main){background:var(--bg)}
 .tb{display:flex;gap:8px;flex:none}.acts[hidden]{display:none}.gear[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+
+/* Une couleur par onglet, une couleur par poche */
+[data-view=placements]{--ac:var(--s3)}[data-view=budget]{--ac:var(--s2)}[data-view=previsions]{--ac:var(--s4)}[data-view=impots]{--ac:var(--s5)}
+.carte{background:color-mix(in srgb,var(--ac) 13%,var(--bg));border-radius:24px;padding:20px;margin-top:16px}.top+.carte,.top+.two .carte{margin-top:0}.seg+.two .carte,.head+.two .carte{margin-top:12px}
+.carte .bar{margin:18px 0 0}.carte .mut,.carte .tiles span{color:color-mix(in srgb,var(--mut) 80%,var(--ink))}
+nav [aria-current] svg{color:var(--ac)}nav button{position:relative}
+.dot{position:absolute;top:7px;left:calc(50% + 11px);width:9px;height:9px;border-radius:50%;background:var(--todo);border:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.plis{margin-top:20px;display:grid;gap:10px}.plis>.acts,.plis>.note{margin-top:6px}#pl:empty,#pt:empty{display:none}#pt{display:grid;gap:10px}section.court{margin-top:14px}
+details.pli{margin:0;border:1px solid var(--line);border-radius:18px;background:var(--bg)}
+.pli>summary{gap:12px;padding:12px 14px;min-height:66px;list-style:none;position:relative;border-radius:18px}summary::-webkit-details-marker{display:none}
+.pi{width:40px;height:40px;flex:none;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 18%,var(--bg))}.pi svg{width:21px;height:21px;fill:none;stroke:var(--c);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pt{flex:1}.pt strong{display:block;font-weight:600;overflow-wrap:anywhere}.pt small{display:block;color:var(--mut);font-weight:400;font-size:13.5px}.tv{font-size:18px;letter-spacing:-.01em;flex:none}
+.pli>summary::after,.sous>summary::after{content:"";width:8px;height:8px;border:solid var(--mut);border-width:0 2px 2px 0;rotate:45deg;margin:-4px 3px 0 0;flex:none;transition:rotate .2s}.pli[open]>summary::after,.sous[open]>summary::after{content:"";rotate:225deg;margin-top:4px}
+.co{padding:2px 14px 16px}.co>.tiles:first-child{margin-top:6px}
+details.sous{margin:0;border-bottom:1px solid var(--line)}.sous>summary{gap:10px;list-style:none;min-height:50px}.sous>summary span:first-child{flex:1}.sous>summary .num{font-weight:500;color:var(--mut);font-size:14.5px}.sous .row{padding-left:8px}
+/* Ce qui reste à remplir : entouré, avec un léger mouvement */
+.manque{margin-top:12px}.manque .pli,.plis .manque .pli{border-color:var(--todo)}
+.todo,.row .t span.todo{display:inline-block;width:auto;margin-top:6px;padding:4px 11px;border:2px solid var(--todo);border-radius:99px;color:var(--ink);font-size:13px;font-weight:600;animation:halo 1.6s ease-in-out infinite}
+.puces{display:flex;flex-wrap:wrap;gap:8px;padding:4px 0 8px}.puces .todo{min-height:44px;padding:8px 16px;font-size:14.5px}
+.todo-b{outline:2px solid var(--todo);outline-offset:3px;animation:halo 1.6s ease-in-out infinite}
+.todo-f{outline:2px solid var(--todo);outline-offset:6px;border-radius:12px;animation:halo 1.6s ease-in-out infinite}.todo-f.ok{outline-color:transparent;animation:none}
+.a-voir>summary .pi{outline:2px solid var(--todo);outline-offset:2px;animation:halo 1.6s ease-in-out infinite}
+@keyframes halo{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--todo) 45%,transparent);scale:1}50%{box-shadow:0 0 0 7px transparent;scale:1.035}}
+.todo-f{animation-name:halof}@keyframes halof{50%{outline-offset:9px}}
+.manque .row .t{padding:4px 0}
+@media(prefers-reduced-motion:reduce){.todo,.row .t span.todo,.todo-b,.todo-f,.a-voir>summary .pi{animation:none}}
+@media(min-width:900px){.dot{position:static;margin-left:auto}.plis{margin-top:0}}
