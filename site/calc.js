@@ -322,6 +322,16 @@ const IMMO = ['rp', 'rs', 'loc'], ROUES = ['voiture', 'moto'];
 const mensualite = (K, taux, n) => { const i = taux / 1200; return K <= 0 || !n ? 0 : i ? K * i / (1 - Math.pow(1 + i, -n)) : K / n; };
 const restantDu = (K, taux, n, t) => { if (t >= n) return 0; const i = taux / 1200, m = mensualite(K, taux, n); return i ? K * Math.pow(1 + i, t) - m * (Math.pow(1 + i, t) - 1) / i : K - m * t; };
 const valeurRoues = (prix, etat, mois) => { const a = mois / 12; if (etat !== 'neuf') return prix * Math.pow(1 - (PJ.pente[etat] ?? .05), a); const T = PJ.neuf, j = Math.floor(a); return prix * (a >= T.length - 1 ? T[T.length - 1] * Math.pow(1 - PJ.pente.neuf, a - T.length + 1) : T[j] + (T[j + 1] - T[j]) * (a - j)); };
+/* Valeur d'un véhicule selon l'évolution choisie : baisse avec l'âge, stable, ou hausse en % par an. */
+const valeurProjet = (p, prix, mois) => p.tend === 'stable' ? prix : p.tend === 'hausse' ? prix * Math.pow(1 + num(p.evoV) / 100, mois / 12) : valeurRoues(prix, p.etat, mois);
+/* Collection vendue plus de 5 000 € : taxe de 6,5 % du prix, sans objet si la vente ne laisse aucun gain. */
+const taxeRoues = (p, achat, vente) => p.etat === 'collection' && vente > 5000 && vente > achat ? Math.min(vente * .065, vente - achat) : 0;
+/* Bilan d'un véhicule de l'achat à la revente. */
+function revente(p, b, k, fort = true) {
+  const d = devis(p, b, k, fort), n = Math.max(12, Math.round(num(p.garde) * 12)), valeur = valeurProjet(p, d.prix, n), taxe = taxeRoues(p, d.prix, valeur), interets = d.credit > 0 ? d.mens * d.n - d.credit : 0;
+  let frais = 0; for (let t = 1; t <= n; t++) frais += d.charges * Math.pow(1 + b.infl / 100, t / 12);
+  return { valeur, taxe, interets, frais, gain: valeur - taxe - d.prix, net: valeur - taxe - d.prix - frais - interets };
+}
 /* Impôt sur la plus-value d'un logement qui n'est pas la résidence principale : 19 % et 17,2 %, abattements selon la durée. */
 const impotPV = (achat, vente, ans) => { const g = vente - achat * (1.075 + (ans > 5 ? .15 : 0)); if (g <= 0) return 0; const a = Math.floor(ans), ir = a >= 22 ? 1 : a < 6 ? 0 : (a - 5) * .06, ps = a >= 30 ? 1 : a < 6 ? 0 : a < 22 ? (a - 5) * .0165 : .28 + (a - 22) * .09; return g * (.19 * (1 - ir) + .172 * (1 - ps)); };
 /* Base commune à tous les projets : 20 ans de prévisions selon la stratégie de l'utilisateur. */
@@ -350,7 +360,7 @@ function compare(p, b, k, mois, fort = true) {
   let B = d.apport, verse = d.apport, sorti = d.apport; const pts = [], tax = (v, w) => v - Math.max(0, v - w) * .186;
   for (let t = 0; t <= mois; t++) {
     if (t) { const g = Math.pow(1 + evo / 100, t / 12), c = Math.pow(1 + b.infl / 100, t / 12), l = d.loyer * g, recu = p.type === 'loc' ? l * (1 - PJ.vacance) : l, m = (t <= d.n && d.credit > 0 ? d.mens : 0) + d.charges * c - recu + impotLoyer(p, recu, tmi); B = B * (1 + ri) + m; verse += m; sorti += m; }
-    if (t % 12 === 0 || t === mois) { const v = immo ? d.prix * Math.pow(1 + evo / 100, t / 12) : valeurRoues(d.prix, p.etat, t), net = v * (immo ? 1 - PJ.revente : 1), a = net - (d.credit > 0 ? restantDu(d.credit, d.taux, d.n, t) : 0) - (immo && p.type !== 'rp' ? impotPV(d.prix, net, t / 12) : 0); pts.push({ t, achat: a, bourse: tax(B, verse), sorti }); }
+    if (t % 12 === 0 || t === mois) { const v = immo ? d.prix * Math.pow(1 + evo / 100, t / 12) : valeurProjet(p, d.prix, t), net = immo ? v * (1 - PJ.revente) : v - taxeRoues(p, d.prix, v), a = net - (d.credit > 0 ? restantDu(d.credit, d.taux, d.n, t) : 0) - (immo && p.type !== 'rp' ? impotPV(d.prix, net, t / 12) : 0); pts.push({ t, achat: a, bourse: tax(B, verse), sorti }); }
   }
   const f = pts[pts.length - 1]; return { pts, ecart: f.achat - f.bourse, cout: f.sorti - f.achat, seuil: pts.find(x => x.t && x.achat >= x.bourse)?.t ?? null };
 }
@@ -375,7 +385,7 @@ function etatProjet(p, b, k, fort) {
   const x = b.N[k], mois = fort ? b.reserve : Math.min(3, b.reserve), libre = x.dispo - mois * x.charges;
   if (fin) return { k, ym: x.ym, epargne: p.support === 'livret' ? x.dispo >= num(p.price) : libre >= num(p.price) - .5 && libre >= 0, budget: x.reste >= num(p.mensuel), dette: true, poids: true, libre };
   const d = devis(p, b, k, fort), rev = (p.type === 'rp' ? x.netSans : x.net) + (p.type === 'loc' ? .7 * d.loyer : 0), autresLoyers = p.type === 'rs' || p.type === 'loc' ? b.loyer : 0, dette = d.credit > 0 ? (x.pay + d.mens + autresLoyers) / Math.max(1, rev) : 0, recu = p.type === 'loc' ? d.loyer * (1 - PJ.vacance) : d.loyer, solde = x.reste - (d.credit > 0 ? d.mens : 0) - d.charges + recu - impotLoyer(p, recu, x.tmi);
-  const usure = immo ? 0 : (d.prix - valeurRoues(d.prix, p.etat, n)) / n + d.charges + (d.credit > 0 ? (d.mens * d.n - d.credit) / d.n : 0);
+  const usure = immo ? 0 : (d.prix - valeurProjet(p, d.prix, n) + taxeRoues(p, d.prix, valeurProjet(p, d.prix, n))) / n + d.charges + (d.credit > 0 ? (d.mens * d.n - d.credit) / d.n : 0);
   return { k, ym: x.ym, d, libre, epargne: libre >= d.apport - .5, budget: solde >= 0, dette: dette <= PJ.effort, effort: dette, solde, usure, poids: !fort || immo || usure <= PJ.partVehicule * x.net };
 }
 const tenable = e => e.epargne && e.budget && e.dette && e.poids;
@@ -384,7 +394,7 @@ function projet(p, b) {
   const immo = IMMO.includes(p.type), fin = p.type === 'fin', n = Math.max(12, Math.round(num(p.garde) * 12)), etat = (k, fort) => etatProjet(p, b, k, fort);
   const cherche = fort => { for (let k = 1; k <= b.mois; k++) { const e = etat(k, fort); if (tenable(e)) return e; } return null; };
   const possible = cherche(false), solide = cherche(true), ref = solide || possible || etat(1, true), c = fin ? financier(p, b) : compare(p, b, ref.k, n, ref !== possible || !!solide);
-  const seuilOk = fin ? num(p.garde) >= (PJ.mini[p.support] ?? 0) : p.type === 'rp' || p.type === 'loc' ? c.ecart >= 0 : p.etat !== 'neuf' || immo;
+  const seuilOk = fin ? num(p.garde) >= (PJ.mini[p.support] ?? 0) : p.type === 'rp' || p.type === 'loc' ? c.ecart >= 0 : immo || p.etat !== 'neuf' || p.tend === 'stable' || p.tend === 'hausse';
   /* Durée à partir de laquelle l'achat dépasse la bourse, cherchée jusqu'à 30 ans. */
   const seuil = immo ? compare(p, b, ref.k, 360, true).seuil : null;
   return { possible, solide, judicieux: solide && seuilOk ? solide : null, seuilOk, auj: etat(1, true), min: etat(1, false), ref, c, seuil, n };
@@ -410,6 +420,6 @@ function conseils(pr) {
   const h = { court: 0, moyen: 1, long: 2, tres: 3 }[pr.horizon] ?? 1, q = { faible: 0, moyen: 1, fort: 2 }[pr.risque] ?? 1, t = { peu: 0, moyen: 1, fort: 2 }[pr.temps] ?? 1, m = { court: 0, moyen: 1, long: 2 }[pr.mobil] ?? 1, but = k => pr.but === k;
   return [['livret', [5, 2, 0, -1][h] + [2, 0, -1][q]], ['av', [2, 4, 2, 1][h] + [2, 1, 0][q]], ['etf', [-3, 1, 4, 5][h] + [-2, 1, 2][q] + (but('grandir') ? 1 : 0)], ['scpi', [-3, 0, 2, 3][h] + (but('revenus') ? 2 : 0) + [1, 0, 0][t]], ['loc', [-4, -1, 3, 4][h] + [-3, 0, 2][t] + (but('revenus') ? 2 : 0)], ['rp', [-4, 0, 3][m] + (but('loger') ? 4 : 0)]].map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n);
 }
-root.Calc = { PJ, IMMO, ROUES, mensualite, restantDu, valeurRoues, impotPV, baseProjets, devis, compare, financier, projet, capacite, rente, conseils, logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, LEGERS, energie, recharge, etatProjet, locatif, refLoc, REFLOC, TAILLES, revenusSans, impotMax, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
+root.Calc = { PJ, IMMO, ROUES, mensualite, restantDu, valeurRoues, impotPV, baseProjets, devis, compare, financier, projet, capacite, rente, conseils, logement, participation, joursMois, prorata, B, KIND, FREQ, num, R2, ymAdd, ymDiff, ymOf, pmss, cotisations, forfaitLogement, brutMensuel, paie, impot, bareme, salaireAnnuel, LEGERS, energie, recharge, revente, valeurProjet, etatProjet, locatif, refLoc, REFLOC, TAILLES, revenusSans, impotMax, impotAnnee, echeancier, etatPret, posteActif, posteMois, budgetMois, part, cours, valeurCompte, patrimoine, ventesCrypto, interets, remunerable, remunere, cote, investi, fraisAn, fraisVehicules, cotePrevue, garder, isinValide, projeter };
 if (typeof module !== 'undefined') module.exports = root.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
