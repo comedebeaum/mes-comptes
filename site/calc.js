@@ -136,8 +136,12 @@ function echeancier(l) {
   let crd = K;
   for (let k = 0; k < d; k++) { const it = crd * i; if (l.deferType === 'total') { crd += it; rows.push({ ym: ymAdd(start, k), int: it, cap: -it, pay: ass, crd }); } else rows.push({ ym: ymAdd(start, k), int: it, cap: 0, pay: it + ass, crd }); }
   const N = n - d, m = i ? crd * i / (1 - Math.pow(1 + i, -N)) : crd / N;
-  for (let k = 0; k < N; k++) { const it = crd * i, c = k === N - 1 ? crd : m - it; crd = Math.max(0, crd - c); rows.push({ ym: ymAdd(start, d + k), int: it, cap: c, pay: it + c + ass, crd }); }
-  return { rows, mens: m + ass, ass, cout: rows.reduce((t, r) => t + r.pay, 0) - K, fin: rows[rows.length - 1].ym };
+  /* Mensualité réelle de la banque. Assurance non renseignée : l'excédent sur le calcul est compté comme assurance et frais.
+     Sinon, elle rembourse plus ou moins vite et la dernière échéance solde le prêt. Trop faible pour payer les intérêts : ignorée. */
+  const M = num(l.mens), vide = l.ins === '' || l.ins == null, sup = M && vide && M > m ? M - m : 0, a = sup || ass, reel = M && !sup && M - ass > crd * i + .005 ? M - ass : m;
+  for (let k = 0; k < N && crd > .005; k++) { const it = crd * i, c = k === N - 1 ? crd : Math.min(crd, reel - it); crd = Math.max(0, crd - c); if (crd <= .005) crd = 0; rows.push({ ym: ymAdd(start, d + k), int: it, cap: c, pay: it + c + a, crd }); }
+  const der = rows[rows.length - 1].pay;
+  return { rows, theo: m + ass, sup, ignoree: !!M && !sup && reel === m && Math.abs(M - ass - m) > .005, solde: der > (reel + a) * 1.5 ? der : 0, mens: reel + a, ass: a, cout: rows.reduce((t, r) => t + r.pay, 0) - K, fin: rows[rows.length - 1].ym };
 }
 /* Situation d'un emprunt à la fin du mois ym : 0 avant le début */
 function etatPret(l, ym, e = echeancier(l)) {

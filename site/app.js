@@ -53,13 +53,13 @@ function form(titre, champs, val, ok, suppr, intro = '') {
   montre();
   const F = vise.map(k => dlg.querySelector(`[data-f="${k}"]`)).filter(f => f && !f.hidden); vise = []; F.forEach(f => f.classList.add('todo-f')); if (F[0]) F[0].scrollIntoView({ block: 'center' });
   dlg.querySelector('form').addEventListener('input', e => {
-    const c = champs.find(c => 'f-' + c.k === e.target.id); if (c && c.on) { lire(); const n = c.on(v) || {}; for (const k in n) document.getElementById('f-' + k).value = n[k]; } montre(); e.target.closest('.todo-f')?.classList.toggle('ok', !!e.target.value.trim());
+    const c = champs.find(c => 'f-' + c.k === e.target.id); if (c && c.on) { lire(); const n = c.on(v) || {}; for (const k in n) document.getElementById('f-' + k).value = n[k]; } montre(); dlg.querySelectorAll('.todo-f').forEach(f => { const x = f.querySelector('input,select'); if (x) f.classList.toggle('ok', !!x.value.trim()); });
     if (c && c.t === 'list') { const q = plat(e.target.value), r = $('#' + e.target.id + '-r'), m = q ? c.o.filter(x => plat(x).includes(q) && x !== e.target.value).slice(0, 6) : []; r.hidden = !m.length; r.innerHTML = m.map(x => `<button type="button">${esc(x)}</button>`).join(''); r.querySelectorAll('button').forEach((b, i) => b.onclick = ev => { ev.preventDefault(); e.target.value = m[i]; r.hidden = true; }); }
   });
   dlg.querySelector('form').onsubmit = e => {
     e.preventDefault(); lire(); let err = '';
     for (const c of champs) { if (c.s && !c.s(v)) continue; if (c.r && !v[c.k]) { err = `Renseigne « ${c.l} ».`; break; }
-      if ((c.t === 'num' || c.t === 'int') && v[c.k] !== '') { const z = v[c.k].replace(/[\s\u202f\u00a0€%]/g, '').replace(',', '.'); if (!/^-?\d*\.?\d+$|^-?\d+\.$/.test(z) || (!c.neg && +z < 0)) { err = `« ${c.l} » doit être un nombre${c.neg ? '' : ' positif'}.`; break; } v[c.k] = z; } }
+      if ((c.t === 'num' || c.t === 'int') && v[c.k] !== '') { const z = v[c.k].replace(/[\s\u202f\u00a0€%]/g, '').replace(',', '.').replace('−', '-').replace(/^\+/, ''); if (!/^-?\d*\.?\d+$|^-?\d+\.$/.test(z) || (!c.neg && +z < 0)) { err = `« ${c.l} » doit être un nombre${c.neg ? '' : ' positif'}.`; break; } v[c.k] = z; } }
     err ||= ok(v) || ''; if (err) { $('.err', dlg).textContent = err; return; }
     dlg.close(); save(); render();
   };
@@ -95,14 +95,30 @@ function fTitre(p, pre = {}) {
   const neuf = !p, cr = (p || pre).crypto;
   const cs = S.accounts.filter(a => p && p.account === a.id || (cr ? a.type === 'crypto' : inv(a) && (!pre.isin || a.type !== 'crypto')));
   if (!cs.length) { toast(cr ? "Indique d'abord où tu détiens tes cryptomonnaies." : "Ajoute d'abord un PEA ou un compte-titres."); return fCompte(null, { type: cr ? 'crypto' : 'pea' }, () => fTitre(null, pre)); }
+  /* Prix d'achat, plus-value en euros et plus-value en % : en saisir un suffit, les autres s'en déduisent au cours actuel. Seul le prix d'achat est enregistré. */
+  const cle = cr ? 'total' : 'pru', x = t => num(String(t ?? '').replace('−', '-')), aff = (n, d) => String(+n.toFixed(d)).replace('.', ','), affPrix = n => aff(n, n < 1 ? 8 : 4); let src = null;
+  const cote = v => Calc.cours({ isin: (v.isin || '').toUpperCase().replace(/\s/g, ''), crypto: cr, manual: v.manual, forceManual: v.forceManual }, prices).v;
+  const lie = k => v => {
+    if (k) src = k; const q = num(v.qty), c = cote(v), val = q * c, seul = !c && q && x(v.pv) && x(v.pvp) ? x(v.pv) / x(v.pvp) * 100 : 0;
+    if (src !== 'pv' && src !== 'pvp') { const co = cr ? num(v.total) : num(v.pru) * q; return val && co ? { pv: aff(val - co, 2), pvp: aff((val / co - 1) * 100, 2) } : {}; }
+    if (!v[src]) return {};
+    const co = seul || (src === 'pv' ? val && val - x(v.pv) : x(v.pvp) > -100 ? (val || (cr ? 0 : c)) / (1 + x(v.pvp) / 100) : 0), o = { [cle]: co > 0 ? cr ? aff(co, 2) : affPrix(co / (seul || val ? q : 1)) : '' };
+    if (co > 0 && val) o[src === 'pv' ? 'pvp' : 'pv'] = src === 'pv' ? aff((val / co - 1) * 100, 2) : aff(val - co, 2);
+    return o;
+  };
+  const ici = p || pre, dep = lie()({ ...ici }), cx = cote(ici);
   form(neuf ? `Ajouter ${cr ? 'une cryptomonnaie' : 'un titre'}` : `Modifier ${cr ? 'la cryptomonnaie' : 'le titre'}`, [
-    { k: 'name', l: 'Nom', r: 1 }, ...(cr ? [] : [{ k: 'isin', l: 'Code ISIN', h: '12 caractères, par exemple sur ton avis d’opéré. Il permet de retrouver le cours automatiquement.' }]),
+    { k: 'name', l: 'Nom', r: 1 }, ...(cr ? [] : [{ k: 'isin', l: 'Code ISIN', on: lie(), h: '12 caractères, par exemple sur ton avis d’opéré. Il permet de retrouver le cours automatiquement.' }]),
     { k: 'account', l: 'Compte', t: 'select', o: Object.fromEntries(cs.map(a => [a.id, `${nomCompte(a)} · ${a.bank}`])) },
-    { k: 'qty', l: cr ? `Quantité en ${cr}` : 'Quantité', t: 'num', r: 1, h: cr ? 'Avec toutes les décimales affichées par ta plateforme.' : '' },
-    cr ? { k: 'total', l: 'Montant total payé en euros, frais compris', t: 'num', h: 'Pour la quantité ci-dessus. Sert à calculer le gain.' } : { k: 'pru', l: "Prix d'achat moyen par titre (PRU) en euros", t: 'num' },
-    { k: 'manual', l: 'Cours saisi à la main en euros (facultatif)', t: 'num', h: 'Utilisé quand le cours automatique est absent.' },
-    { k: 'forceManual', l: 'Toujours utiliser mon cours saisi', t: 'check' }
-  ], p || { ...pre, account: cs[0].id }, v => {
+    { k: 'qty', l: cr ? `Quantité en ${cr}` : 'Quantité', t: 'num', r: 1, on: lie(), h: cr ? 'Avec toutes les décimales affichées par ta plateforme.' : '' },
+    cr ? { k: 'total', l: 'Montant total payé en euros, frais compris', t: 'num', on: lie('total'), h: 'Tu ne le connais pas ? Saisis plutôt ta plus ou moins-value ci-dessous.' } : { k: 'pru', l: "Prix d'achat moyen par titre (PRU) en euros", t: 'num', on: lie('pru'), h: 'Tu ne le connais pas ? Saisis plutôt ta plus ou moins-value ci-dessous.' },
+    { k: 'pv', l: 'Ou plus ou moins-value en euros', t: 'num', neg: 1, on: lie('pv'), h: 'Pour toute la ligne, comme chez ton courtier. Mets un « - » devant une perte.' },
+    { k: 'pvp', l: 'Ou plus ou moins-value en %', t: 'num', neg: 1, on: lie('pvp'), h: cx ? `Calculée au cours de ${prix(cx)}. En saisir une suffit : le prix d’achat se remplit seul.` : 'Sans cours automatique, saisis aussi le cours actuel ci-dessous, ou la plus-value en euros et en %.' },
+    { k: 'manual', l: 'Cours saisi à la main en euros (facultatif)', t: 'num', on: lie(), h: 'Utilisé quand le cours automatique est absent.' },
+    { k: 'forceManual', l: 'Toujours utiliser mon cours saisi', t: 'check', on: lie() }
+  ], { ...(p || { ...pre, account: cs[0].id }), ...dep }, v => {
+    if (!num(v[cle]) && (v.pv !== '' || v.pvp !== '')) return x(v.pvp) <= -100 && v.pvp !== '' ? 'Une perte ne peut pas atteindre 100 %.' : cote(v) ? 'Cette plus-value ne correspond pas à la valeur de la ligne : vérifie la quantité et le montant.' : 'Le cours actuel manque : saisis-le, ou indique la plus-value en euros et en %.';
+    delete v.pv; delete v.pvp;
     if (cr) { if (!num(v.qty)) return 'Saisis une quantité supérieure à zéro.'; v.pru = num(v.total) ? String(num(v.total) / num(v.qty)) : ''; }
     else { v.isin = v.isin.toUpperCase().replace(/\s/g, ''); if (v.isin && !Calc.isinValide(v.isin)) return 'Ce code ISIN est invalide : vérifie les 12 caractères.'; }
     v.manualDate = v.manual ? (p && p.manual === v.manual ? p.manualDate : today()) : ''; if (neuf) S.positions.push({ ...v, id: uid() }); else Object.assign(p, v);
@@ -169,11 +185,12 @@ function fPret(l) {
   form(neuf ? 'Ajouter un emprunt' : "Modifier l'emprunt", [
     { k: 'type', l: 'Type', t: 'select', o: PRETS }, { k: 'name', l: 'Nom (facultatif)' }, { k: 'amount', l: 'Montant emprunté en euros', t: 'num', r: 1 },
     { k: 'start', l: 'Date de la première échéance', t: 'date', r: 1, h: 'Passée ou future.' }, { k: 'months', l: 'Durée totale en mois', t: 'int', r: 1, h: '20 ans = 240 mois. Différé compris.' },
-    { k: 'rate', l: 'Taux annuel hors assurance en %', t: 'num' }, { k: 'ins', l: "Taux annuel de l'assurance en %", t: 'num', h: 'Calculé sur le montant emprunté.' },
+    { k: 'rate', l: 'Taux annuel hors assurance en %', t: 'num' }, { k: 'ins', l: "Taux annuel de l'assurance en %", t: 'num', h: 'Calculé sur le montant emprunté. Laisse vide si tu ne le connais pas et saisis ta mensualité.' },
+    { k: 'mens', l: 'Mensualité réelle en euros, assurance comprise (facultatif)', t: 'num', h: `Celle de ton relevé ou de ton tableau d’amortissement, pour le prêt entier. Elle remplace le calcul de l’application${l && Calc.echeancier(l).theo ? `, qui donne ${eur(Calc.echeancier(l).theo, 2)}` : ''}.` },
     { k: 'defer', l: 'Différé en mois', t: 'int' }, { k: 'deferType', l: 'Type de différé', t: 'select', o: { partiel: 'Partiel : intérêts payés chaque mois', total: 'Total : intérêts ajoutés au capital' }, s: v => num(v.defer) > 0 },
     { k: 'share', l: 'Ma part en %', t: 'num' }, { k: 'asset', l: 'Valeur du bien financé en euros (facultatif)', t: 'num', h: "Compte dans ton patrimoine à partir de la première échéance. L'écart avec l'emprunt est traité comme ton apport." },
     { k: 'cashIn', l: "L'argent est versé sur mon compte courant", t: 'check', h: 'Pris en compte dans les prévisions si l’emprunt est futur.', s: v => !num(v.asset) }
-  ], l || { type: 'immo', share: '100', deferType: 'partiel', start: today() }, v => { if (num(v.months) < 1 || num(v.months) > 600 || num(v.months) % 1) return 'La durée doit être un nombre entier entre 1 et 600 mois.'; if (num(v.defer) >= num(v.months)) return 'Le différé doit être plus court que la durée totale.'; if (neuf) S.loans.push({ ...v, id: uid() }); else Object.assign(l, v); }, neuf ? null : () => { S.loans = S.loans.filter(x => x !== l); });
+  ], l || { type: 'immo', share: '100', deferType: 'partiel', start: today() }, v => { if (num(v.months) < 1 || num(v.months) > 600 || num(v.months) % 1) return 'La durée doit être un nombre entier entre 1 et 600 mois.'; if (num(v.defer) >= num(v.months)) return 'Le différé doit être plus court que la durée totale.'; if (Calc.echeancier(v).ignoree) return 'Cette mensualité ne suffit pas à payer les intérêts : vérifie le montant, le taux et la mensualité.'; if (neuf) S.loans.push({ ...v, id: uid() }); else Object.assign(l, v); }, neuf ? null : () => { S.loans = S.loans.filter(x => x !== l); });
 }
 function fPoste(p) {
   const neuf = !p;
@@ -341,7 +358,7 @@ function manques() {
   if (reelles) return [];
   const o = [], M = (v, id, a, n, t, k = []) => { if (!S.ignore.includes(id)) o.push({ v, id, a, n, t, k }); };
   for (const p of S.positions) {
-    if (!num(p.pru)) M('placements', 'pru:' + p.id, 'titre:' + p.id, p.name, p.crypto ? 'Montant payé' : 'Prix d’achat', [p.crypto ? 'total' : 'pru']);
+    if (!num(p.pru)) M('placements', 'pru:' + p.id, 'titre:' + p.id, p.name, p.crypto ? 'Montant payé ou plus-value' : 'Prix d’achat ou plus-value', [p.crypto ? 'total' : 'pru']);
     const c = Calc.cours(p, prices); if (prices && !c.auto && !num(p.manual)) M('placements', 'cours:' + p.id, 'titre:' + p.id, p.name, 'Cours actuel', ['manual']);
   }
   for (const a of S.accounts) {
@@ -424,7 +441,7 @@ const V = {
     ${cat && autres.length ? `<details class="sous" data-p="c-inactives" ${plis.get('c-inactives') ? 'open' : ''}><summary><span>Dépenses inactives ce mois-ci</span></summary>${autres.map(lp).join('')}</details>` : ''}`, PI.moins)}
     ${pli('b-reel', 'Dépenses réelles', rTot == null ? 'Pas encore saisies' : rTot > dep ? 'Au-dessus du budget' : 'Dans le budget', rTot == null ? '' : eur(rTot), `${rTot != null ? `<div class="meter"><i class="${rTot > dep ? 'over' : ''}" style="width:${Math.min(100, dep ? rTot / dep * 100 : 100)}%"></i></div><p class="sm mut" style="margin-top:6px">${rTot > dep ? eur(rTot - dep) + ' au-dessus du budget' : eur(dep - rTot) + ' sous le budget'}</p>` : '<p class="mut">Saisis ce que tu as vraiment dépensé pour le comparer à tes prévisions.</p>'}<div class="acts"><button class="pill" data-a="reel">${real ? 'Modifier les dépenses réelles' : 'Saisir les dépenses réelles'}</button></div>`, PI.pige)}
     ${sLoge}
-    ${pli('b-prets', 'Emprunts', pr.length ? `${pr.length} emprunt${pr.length > 1 ? 's' : ''}` : 'Aucun emprunt', pay ? eur(pay) : '', `${pr.map(({ l, e, st }) => { const q = Calc.part(l), T = {}; for (const r of e.rows) { const a = T[r.ym.slice(0, 4)] ??= { pay: 0, int: 0, crd: 0 }; a.pay += r.pay * q; a.int += r.int * q; a.crd = r.crd * q; } return `<div style="margin-bottom:12px">${ligne('pret:' + l.id, ini(PRETS[l.type]), l.name || PRETS[l.type], st.etat === 'en cours' ? 'Jusqu’en ' + moisTxt(e.fin) : st.etat === 'à venir' ? 'Débute en ' + moisTxt(ymOf(l.start)) : 'Terminé en ' + moisTxt(e.fin), eur(st.etat === 'à venir' ? num(l.amount) * q : st.crd * q), st.etat === 'à venir' ? 'à emprunter' : 'restant dû')}<details style="margin:0"><summary>${eur(e.mens * q, 2)} par mois · coût total ${eur(e.cout * q)}</summary><div class="scroll"><table><tr><th>Année</th><th>Payé</th><th>dont intérêts</th><th>Restant dû</th></tr>${Object.entries(T).map(([a, r]) => `<tr><td>${a}</td><td>${eur(r.pay)}</td><td>${eur(r.int)}</td><td>${eur(r.crd)}</td></tr>`).join('')}</table></div></details></div>`; }).join('')}<div class="acts"><button class="pill" data-a="pret+">Ajouter un emprunt</button></div>`, PI.pret)}</div></div>`;
+    ${pli('b-prets', 'Emprunts', pr.length ? `${pr.length} emprunt${pr.length > 1 ? 's' : ''}` : 'Aucun emprunt', pay ? eur(pay) : '', `${pr.map(({ l, e, st }) => { const q = Calc.part(l), T = {}; for (const r of e.rows) { const a = T[r.ym.slice(0, 4)] ??= { pay: 0, int: 0, crd: 0 }; a.pay += r.pay * q; a.int += r.int * q; a.crd = r.crd * q; } return `<div style="margin-bottom:12px">${ligne('pret:' + l.id, ini(PRETS[l.type]), l.name || PRETS[l.type], st.etat === 'en cours' ? 'Jusqu’en ' + moisTxt(e.fin) : st.etat === 'à venir' ? 'Débute en ' + moisTxt(ymOf(l.start)) : 'Terminé en ' + moisTxt(e.fin), eur(st.etat === 'à venir' ? num(l.amount) * q : st.crd * q), st.etat === 'à venir' ? 'à emprunter' : 'restant dû')}${e.solde ? `<div class="note warn">Avec cette mensualité, il resterait ${eur(e.solde * q)} à payer à la dernière échéance. Vérifie le montant, le taux et la durée.</div>` : e.sup ? `<p class="sm mut">Mensualité de ta banque : ${eur(e.sup * q, 2)} de plus que le calcul sans assurance, comptés comme assurance et frais.</p>` : ''}<details style="margin:0"><summary>${eur(e.mens * q, 2)} par mois · coût total ${eur(e.cout * q)}</summary><div class="scroll"><table><tr><th>Année</th><th>Payé</th><th>dont intérêts</th><th>Restant dû</th></tr>${Object.entries(T).map(([a, r]) => `<tr><td>${a}</td><td>${eur(r.pay)}</td><td>${eur(r.int)}</td><td>${eur(r.crd)}</td></tr>`).join('')}</table></div></details></div>`; }).join('')}<div class="acts"><button class="pill" data-a="pret+">Ajouter un emprunt</button></div>`, PI.pret)}</div></div>`;
   },
   previsions() {
     const f = sim || S.plan, H = [[6, '6 mois'], [12, '1 an'], [36, '3 ans'], [60, '5 ans'], [120, '10 ans'], [240, '20 ans'], [360, '30 ans']];
